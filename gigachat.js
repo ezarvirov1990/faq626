@@ -42,9 +42,18 @@ export function createGigaChat({ authKey, scope = "GIGACHAT_API_PERS", fetchImpl
   return {
     models: async () => (await api("/models")).data.map((m) => m.id),
     // One user message in, the answer text and token usage out
+    // Max tokens ran out on 12.11.2026 (402 Payment Required) while Pro still had a balance: a Max model that answers
+    // 402 falls back to the matching Pro model, so a top-up of Max brings it back without a code change
     async complete(prompt, { model = "GigaChat-2-Pro", temperature = 0.2 } = {}) {
-      const j = await api("/chat/completions", { model, temperature, messages: [{ role: "user", content: prompt }] });
-      return { text: j.choices[0].message.content, usage: j.usage || {} };
+      const body = (m) => ({ model: m, temperature, messages: [{ role: "user", content: prompt }] });
+      let j, used = model;
+      try { j = await api("/chat/completions", body(model)); }
+      catch (e) {
+        if (!/ 402:/.test(e.message) || !/Max/.test(model)) throw e;
+        used = model.replace("Max", "Pro");
+        j = await api("/chat/completions", body(used));
+      }
+      return { text: j.choices[0].message.content, usage: j.usage || {}, model: used };
     },
   };
 }
