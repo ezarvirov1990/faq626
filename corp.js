@@ -51,6 +51,34 @@ export function corpContactNote(text) {
   return CONTACT_YES.some((w) => t.includes(w)) && !CONTACT_NO.some((w) => t.includes(w));
 }
 
+// Some managers keep one pinned comment and add dated lines to it instead of writing new ones (the user 03.12.2026):
+// «03.12.2026 в ноябре принимали участие в акции…». A line starting with a date opens an entry dated that day (00:00 MSK);
+// text before the first dated line keeps the comment's creation time. Dates later than now are ignored (a plan, not
+// a record); a date without a year is this year, or last year if that would be in the future.
+const DATED = /^\s*(\d{1,2})[./](\d{2})(?:[./](\d{4}|\d{2}))?(?![\d.,])/;
+export function datedEntries(text, createdAt, now) {
+  const lines = String(text || "").replace(/\[\/?p\]|\[br\]|<br\s*\/?>|<\/?p>/gi, "\n").replace(/<[^>]+>|\[[^\]]+\]/g, "").split(/\r?\n/);
+  const out = [];
+  let cur = { at: createdAt, text: [] };
+  for (const line of lines) {
+    const m = DATED.exec(line);
+    let at = null;
+    if (m) {
+      const d = Number(m[1]), mo = Number(m[2]);
+      let y = m[3] ? Number(m[3].length === 2 ? "20" + m[3] : m[3]) : new Date(now + MSK).getUTCFullYear();
+      if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) {
+        at = Date.UTC(y, mo - 1, d) - MSK;
+        if (!m[3] && at > now) at = Date.UTC(y - 1, mo - 1, d) - MSK;
+        if (at > now) at = null;
+      }
+    }
+    if (at !== null) { if (cur.text.join("").trim()) out.push({ at: cur.at, text: cur.text.join("\n").trim() }); cur = { at: Math.min(at, now), text: [line] }; }
+    else cur.text.push(line);
+  }
+  if (cur.text.join("").trim() || !out.length) out.push({ at: cur.at, text: cur.text.join("\n").trim() });
+  return out;
+}
+
 // d = { stageId, createdAt, movedAt, tasks: [deadline ms | null], notes: [{ at, text }], contacts: [{ at, kind }] }
 export function corpRules(d, now) {
   const stage = BY_ID.get(d.stageId);
@@ -159,7 +187,8 @@ export async function collectCorp(bx, now, { pause = 600 } = {}) {
   const noteCmds = Object.fromEntries(ids.map((id) => ["n" + id, `crm.timeline.comment.list?filter[ENTITY_TYPE]=deal&filter[ENTITY_ID]=${id}&order[CREATED]=DESC&select[]=CREATED&select[]=COMMENT`]));
   await sleep(pause);
   const noteOut = await batches(bx, noteCmds, pause);
-  const notes = new Map(ids.map((id) => [id, (noteOut["n" + id] || []).map((n) => ({ at: ms(n.CREATED), text: n.COMMENT || "" })).filter((n) => !Number.isNaN(n.at))]));
+  const notes = new Map(ids.map((id) => [id, (noteOut["n" + id] || []).map((n) => ({ at: ms(n.CREATED), text: n.COMMENT || "" })).filter((n) => !Number.isNaN(n.at))
+    .flatMap((n) => datedEntries(n.text, n.at, now))]));
 
   // monthly contact on the base stages: e-mail, open-lines chat, completed meeting on the deal, its contact or company; calls with a conversation
   const baseRows = rows.filter((r) => BASES.has((BY_ID.get(r.STAGE_ID) || {}).key));

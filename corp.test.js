@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { corpRules, corpContactNote, CORP_STAGES, collectCorp } from "./corp.js";
+import { corpRules, corpContactNote, CORP_STAGES, collectCorp, datedEntries } from "./corp.js";
 
 const DAY = 864e5;
 const HOUR = 3600e3;
@@ -120,4 +120,20 @@ test("collectCorp: team, deals, tasks, notes, contacts via the company", async (
   assert.deepEqual(b.waiting, { sum: 51500, count: 1, since: nov2, invoices: [{ id: 4622, sum: 51500, at: nov2 }] });
   assert.deepEqual(a.waiting, { sum: 10000, count: 1, since: nov3, invoices: [{ id: 4700, sum: 10000, at: nov3 }] });
   assert.deepEqual(r.waiting, { sum: 61500, count: 2 });
+});
+
+test("a pinned comment with dated lines: each dated line is an entry of that day; numbers and future plans are not dates", () => {
+  const created = Date.parse("2026-11-06T13:35:00+03:00"), now = Date.parse("2026-12-03T10:00:00+03:00");
+  const text = "03.12.2026 в ноябре принимали участие в акции Черная Пятница. Продаж их тестов нет.\n\nЛендинг запустили, продаж пока мало. Планируем запуск акции на ЧП.";
+  const e = datedEntries(text, created, now);
+  assert.equal(e.length, 1);
+  assert.equal(e[0].at, Date.parse("2026-12-03T00:00:00+03:00"));
+  assert.match(e[0].text, /Лендинг запустили/);
+  const two = datedEntries("Итоги встречи[br]25.11 позвонили, договорились о КП\n01.12.26 КП отправлено", created, now);
+  assert.deepEqual(two.map((x) => new Date(x.at + 3 * 3600e3).toISOString().slice(0, 10)), ["2026-11-06", "2026-11-25", "2026-12-01"]);
+  assert.equal(datedEntries("1.50 млн до конца года\n15.12.2026 созвон по договору", created, now).length, 1);
+  assert.equal(datedEntries("", created, now)[0].at, created);
+  // the old comment with a fresh dated line counts as a fresh comment
+  const r = corpRules({ stageId: "C41:PREPARATION", createdAt: created, movedAt: now - 5 * 864e5, tasks: [now + 864e5], notes: datedEntries(text, created, now), contacts: [] }, now);
+  assert.ok(!r.rules.some((x) => x.code === "nocomment"));
 });
