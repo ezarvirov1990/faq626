@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDealPipelines, skipStageIds, mergeDealPipelines, silenceStart, waitingAfter, loadConfig } from "./collector.js";
+import { parseDealPipelines, skipStageIds, mergeDealPipelines, silenceStart, waitingAfter, loadConfig, inWorkLead } from "./collector.js";
 
 test("client waits: a connected call answers, a failed outgoing call is only an attempt", () => {
   const wrote = Date.parse("2026-10-01T09:00:00+03:00");
@@ -94,4 +94,19 @@ test("home group: Самусевич defaults to НСК, env overrides or clears
   assert.deepEqual(loadConfig({}).homeDepartment, { 77: 198 });
   assert.deepEqual(loadConfig({ HOME_DEPARTMENT: "77:256, 5:198" }).homeDepartment, { 77: 256, 5: 198 });
   assert.deepEqual(loadConfig({ HOME_DEPARTMENT: "" }).homeDepartment, {});
+});
+
+test("inWorkLead: last outgoing call, stage entry time, phone", () => {
+  const it = { ID: "5", HAS_PHONE: "Y", DATE_CREATE: "2026-12-01T10:00:00+03:00", MOVED_TIME: "2026-12-02T11:00:00+03:00" };
+  const calls = [
+    { DIRECTION: "1", START_TIME: "2026-12-09T09:00:00+03:00", CREATED: "2026-12-09T09:00:00+03:00" },
+    { DIRECTION: "2", START_TIME: "2026-12-08T15:00:00+03:00", CREATED: "2026-12-08T15:01:00+03:00" },
+  ];
+  assert.deepEqual(inWorkLead(it, calls, 7), {
+    id: 5, managerId: 7, hasPhone: true, created: "2026-12-01T07:00:00.000Z", moved: "2026-12-02T08:00:00.000Z", lastCall: "2026-12-08T12:00:00.000Z",
+  });
+  const r = inWorkLead({ ID: "6", HAS_PHONE: "N", DATE_CREATE: "2026-12-01T10:00:00+03:00" }, [], 7);
+  assert.equal(r.lastCall, null);
+  assert.equal(r.moved, "2026-12-01T07:00:00.000Z");
+  assert.equal(r.hasPhone, false);
 });

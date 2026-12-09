@@ -19,6 +19,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // «Прогрев 1/2 неделя», «Робот. попытка 1/2», «Робот. Не дошел до финала», «Робот. Недозвон», «Робот. Отказ»
 export const NO_TOUCH_LEAD_STAGES = new Set(["PROCESSED", "1", "UC_ZLGN0N", "UC_A30NMX", "UC_8C77HR", "UC_33AW0X", "UC_5ZV4JA", "UC_ZIU6Y3", "UC_I6EXOS"]);
 
+// «Взят в работу»: the manager took the lead and must keep calling it (user, 09.12.2026)
+export const IN_WORK_STAGE = "IN_PROCESS";
+
+// A lead on «Взят в работу»: phone, when it got onto the stage, the last outgoing call (any result — a dial
+// attempt is the ping). calls — the lead's call activities, newest first (DIRECTION 2 = outgoing).
+export function inWorkLead(it, calls, managerId) {
+  const out = (calls || []).find((c) => String(c.DIRECTION) === "2");
+  const t = (s) => (s && Number.isFinite(Date.parse(s)) ? new Date(Date.parse(s)).toISOString() : null);
+  return {
+    id: Number(it.ID), managerId, hasPhone: it.HAS_PHONE === "Y",
+    created: t(it.DATE_CREATE), moved: t(it.MOVED_TIME) || t(it.DATE_CREATE),
+    lastCall: out ? t(out.START_TIME || out.CREATED) : null,
+  };
+}
+
 export function loadConfig(env) {
   return {
     port: Number(env.PORT || 3000),
@@ -197,7 +212,7 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
   const specs = [{
     key: "leads", entity: "lead", title: "Лиды", crmType: "LEAD", ownerTypeId: 1, primary: true,
     listMethod: "crm.lead.list", stageField: "STATUS_ID", stageEntity: "STATUS",
-    filter: { STATUS_SEMANTIC_ID: "P" }, extraSelect: ["HAS_PHONE"],
+    filter: { STATUS_SEMANTIC_ID: "P" }, extraSelect: ["HAS_PHONE", "MOVED_TIME"],
     thresholdHours: config.thresholdHours, ownerIds: managerIds,
   }];
   // Other pipelines' people: on «Сделки» and «Лента событий», not on leads/tasks/alerts.
@@ -333,6 +348,7 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
   const taskItems = [];
   const openItems = new Map(); // "L_123" / "D_456" → лид/сделка для вкладки «Задачи»
   const waitCands = [];
+  const inWork = []; // leads on «Взят в работу» — managers take them and forget to call
   const ruleInputs = [];
   for (const { spec, stages, items, chatsOf, calls } of loaded) {
     const openByManager = {};
@@ -355,6 +371,7 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
       const itemCalls = calls["call_" + it.ID] || [];
       const lastCall = itemCalls.length ? Date.parse(itemCalls[0].CREATED) : 0;
       touches.push(...itemCalls.map((x) => Date.parse(x.CREATED)));
+      if (spec.entity === "lead" && it[spec.stageField] === IN_WORK_STAGE) inWork.push(inWorkLead(it, itemCalls, managerId));
       if (spec.pipeline === RULE_PIPELINE && spec.primary) {
         // open tasks for the stage rules — the same set the «Задачи» tab checks (own, else the lead's bound to the deal)
         const own = calls["task_" + it.ID] || [];
@@ -441,6 +458,7 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
         since: new Date(w.lastClient).toISOString(), attemptAt: s.attemptAt ? new Date(s.attemptAt).toISOString() : null,
       }))
       .sort((a, b) => a.since.localeCompare(b.since));
+    views.leads.inWork = inWork;
   }
   if (views.deals) views.deals.extraManagers = [...extraManagers.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
 
