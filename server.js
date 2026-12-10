@@ -277,6 +277,30 @@ async function pastActivity(dayIso) {
   };
 }
 
+// «Взят в работу → не звонили вчера»: did each B2C manager work yesterday (MSK)? With a schedule — idleDay says it was
+// a working day (5/2 weekends, the absence chart and 2/2 days with under MIN_WORKDAY_ACTIONS actions are days off);
+// without one — any action that day. Read from yesterday's feed file, cached for 10 minutes.
+let workedCache = null;
+async function workedYesterday() {
+  if (!feedDir) return null;
+  const now = Date.now(), day = mskDayStart(now) - DAY_MS, iso = isoDay(day);
+  if (workedCache && workedCache.day === iso && now - workedCache.at < 10 * 60e3) return workedCache.data;
+  let data = null;
+  try {
+    const saved = JSON.parse(await readFile(path.join(feedDir, iso + ".json"), "utf8"));
+    const worked = {};
+    for (const m of (state.snapshot && state.snapshot.managers) || saved.managers || []) {
+      const ev = saved.events.filter((e) => e.managerId === m.id);
+      worked[m.id] = SCHEDULES[m.id]
+        ? Boolean(idleDay(ev, SCHEDULES[m.id], day, day + DAY_MS, { absent: Boolean((saved.absent || {})[m.id]) }))
+        : ev.length > 0;
+    }
+    data = { day: iso, worked };
+  } catch (e) { if (e.code !== "ENOENT") log("worked yesterday:", e.message); }
+  workedCache = { day: iso, at: now, data };
+  return data;
+}
+
 async function activityPayload() {
   const now = Date.now();
   const day = mskDayStart(now);
@@ -511,6 +535,7 @@ const server = http.createServer(async (req, res) => {
       snapshot: state.snapshot,
       hints: state.hints,
       undelivered: undelivered.data && { ...undelivered.data, error: undelivered.error },
+      workedYesterday: await workedYesterday(),
       status: { lastAttemptAt: state.lastAttemptAt, lastError: state.lastError, running: state.running },
     }));
   }

@@ -392,7 +392,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
   try {
     const s = JSON.parse(localStorage.getItem("ldash") || "{}");
     // «Сделки» open on «В2С Продажа» unless another pipeline was picked
-    state.view = s.view || "leads"; state.grp = s.grp || ""; state.pipe = Number(s.pipe) || 27; state.lmode = ["wait", "undeliv", "inwork"].includes(s.lmode) ? s.lmode : "silent"; state.onlyWait = !!s.onlyWait;
+    state.view = s.view || "leads"; state.grp = s.grp || ""; state.pipe = Number(s.pipe) || 27; state.lmode = ["wait", "undeliv", "inwork", "inworky"].includes(s.lmode) ? s.lmode : "silent"; state.onlyWait = !!s.onlyWait;
     // «Сделки» keep their own mode; «Работа с воронкой» unless another one was picked
     if (["silent", "undeliv", "rules"].includes(s.dmode)) state.dmode = s.dmode;
     if (["today", "close", "move", "fill"].includes(s.bucket)) state.bucket = s.bucket;
@@ -403,6 +403,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
   if (location.hash === "#wait") { state.view = "leads"; state.lmode = "wait"; }
   if (location.hash === "#undelivered") { state.view = "leads"; state.lmode = "undeliv"; }
   if (location.hash === "#inwork") { state.view = "leads"; state.lmode = "inwork"; }
+  if (location.hash === "#inwork-yesterday") { state.view = "leads"; state.lmode = "inworky"; }
   // …/#rules — «Сделки» in the «Работа с воронкой» mode; …/#rules/<managerId> — straight to that manager's «На сегодня» list
   const rulesLink = /^#rules(?:\/(\d+))?$/.exec(location.hash);
   if (rulesLink) { state.view = "deals"; state.dmode = "rules"; state.pipe = 27; state.grp = ""; if (rulesLink[1]) { state.manager = Number(rulesLink[1]); state.bucket = "today"; } }
@@ -479,7 +480,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
 
   const NOTE_TOUCH = $("note").textContent;
   const NOTE_WAIT = "Клиент ждёт ответа — в чате открытого лида последним написал клиент, и после этого не было ни нашего сообщения (менеджера или бота), ни состоявшегося звонка. Попытка дозвона без разговора ответом не считается — такой лид остаётся в списке с пометкой «звонили, не дозвонились». Возраст лида не важен: сюда попадают и новые обращения, и вернувшиеся клиенты. Время ожидания идёт подряд, включая ночь и выходные. Данные из Bitrix24 обновляются раз в 15 минут.";
-  const NOTE_INWORK = "Взят в работу — открытые лиды на этапе «Взят в работу». В списке — лиды с номером телефона, которым менеджер сегодня (по Москве) ещё ни разу не звонил. Звонком считается любой исходящий звонок по лиду — и состоявшийся разговор, и попытка дозвониться. Сообщения в чат звонком не считаются. Цвет — сколько прошло с последнего исходящего звонка, а если звонков не было — с перевода лида на этап. На карточке менеджера: сколько лидов у него на этапе, сколько из них с телефоном и скольким сегодня не звонили. Данные из Bitrix24 обновляются раз в 15 минут.";
+  const NOTE_INWORK = "Взят в работу — открытые лиды на этапе «Взят в работу». В списке — лиды с номером телефона, которым менеджер сегодня (по Москве) ещё ни разу не звонил. Звонком считается любой исходящий звонок по лиду — и состоявшийся разговор, и попытка дозвониться. Сообщения в чат звонком не считаются. Цвет — сколько прошло с последнего исходящего звонка, а если звонков не было — с перевода лида на этап. На карточке менеджера: сколько лидов у него на этапе, сколько из них с телефоном и скольким сегодня не звонили. Режим «Не звонили вчера» — лиды с телефоном, которые вчера уже были на этапе «Взят в работу» и за весь вчерашний день (по Москве) не получили ни одного исходящего звонка. Менеджеры, у кого вчера был выходной (по графику, по графику отсутствий, а при графике 2/2 — день почти без действий в Битриксе), в этой проверке не учитываются. Данные из Bitrix24 обновляются раз в 15 минут.";
   const NOTE_UNDELIV = "Ошибка отправки — сегодня менеджер написал клиенту в чат, Wazzup сообщение не доставил, и после этого до клиента ничего не дошло: ни другое наше сообщение, ни ответ самого клиента. Сюда попадают и закрытые лиды и сделки — именно их легко потерять. Не учитываются шаблоны роботов, Савви и служебные уведомления (о заказе, курьере, готовом отчёте). Запись уходит из списка, когда наше следующее сообщение дошло или клиент написал сам. Проверка — раз в 15 минут.";
   const NOTE_GENCONF = "Правила этапов «ГенКонф2026» (клиенты, которые не оплатили билет): Новая заявка — сразу перевести в «Взят в работу» и связаться; Взят в работу — до 30 дней: проконсультировать по конференции и тарифам, выяснить категорию билета и когда клиент планирует оплатить, попытка связаться 2 раза в неделю (не реже чем раз в 4 дня), в сделке должен быть комментарий менеджера, клиент не отвечает больше 10 дней — сделку можно закрыть; Выбрал категорию билета — заполнено «Список товаров_нью» (категория билета) и в комментарии написано, почему клиент сейчас не оплачивает; Готов оплачивать — заполнена «Ожидаемая дата оплаты (Готов оплачивать)», дата не просрочена. Этапы после покупки билета и «Не дозвон о переносе» не проверяются. Попытка — день, когда менеджер написал (в том числе с телефона или шаблоном из Wazzup) или позвонил. Сделки разложены на четыре части: «На сегодня» — попытка по графику, новая заявка, дата оплаты; «Двигай дальше» — больше 30 дней на «Взят в работу»; «К закрытию» — клиент не отвечает больше 10 дней; «Заполнить карточку» — нет комментария, причины неоплаты или категории билета. Показаны сделки группы доппродаж B2C. Данные из Bitrix24 обновляются раз в 15 минут.";
   const NOTE_UPSELL = "Правила этапов «B2C Допродажа»: Консультация проведена — до 5 дней, перевести в «Взят в работу» и заполнить «NPS» и «NPS комментарий»; Взят в работу — до 5 дней, затем «Первая попытка допродать»; Первая и Вторая попытка допродать — до 10 дней (дальше сделку двигает робот), 3 попытки связаться за 10 дней (первая — в первый день, вторая — к 4-му, третья — к 7-му), после каждой попытки — комментарий (в тот же или на следующий день), если клиент ответил — комментарий, что решил (докупает или нет); Готов покупать — заполнена «Дата Готов оплачивать (B2C Допродажа)» и не просрочена, стоит задача на эту дату; Отработаны и Первый недозвон (отзывы на площадках) — до 10 дней, 3 попытки попросить отзыв с комментарием после каждой. Клиент не отвечает 10 дней на «Готов покупать», «Отработаны», «Первый недозвон» — сделку закрыть. «NPS» и «NPS комментарий» проверяются с «Взят в работу» до «Готов покупать». Попытка — день, когда менеджер написал (в том числе с телефона или шаблоном из Wazzup) или позвонил. Сделки разложены на четыре части: «На сегодня» — попытка по графику, клиент ответил и нужно записать итог, дата оплаты и задача на неё; «Двигай дальше» — срок этапа вышел, сделку пора перевести на следующий этап; «К закрытию» — клиент не отвечает 10 дней или срок этапа отзывов вышел; «Заполнить карточку» — не хватает NPS, NPS комментария или комментария после попытки. Показаны сделки группы доппродаж B2C. Данные из Bitrix24 обновляются раз в 15 минут.";
@@ -1214,19 +1215,28 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
           return { ...x, silentSince: since, lastActivity: since, hours: (now - Date.parse(since)) / HOUR };
         })
       : null;
+    // «Не звонили вчера»: on the stage before today, a phone, no outgoing call all yesterday (MSK); managers who were off yesterday are skipped
+    const yStart = today - DAY_MS, worked = state.workedY ? state.workedY.worked : null;
+    const inWorkYList = inWorkAll && worked && inWorkAll.every((x) => "prevCall" in x)
+      ? inWorkAll.filter((x) => x.hasPhone && Date.parse(x.moved) < today && !(x.prevCall && Date.parse(x.prevCall) >= yStart) && worked[x.managerId] === true).map((x) => {
+          const since = x.prevCall && Date.parse(x.prevCall) > Date.parse(x.moved) ? x.prevCall : x.moved;
+          return { ...x, silentSince: since, lastActivity: x.lastCall || since, hours: (now - Date.parse(since)) / HOUR };
+        })
+      : null;
     // «Работа с воронкой» (stage rules): «В2С Продажа» only, the first mode there; the count is the «На сегодня» bucket
     const isDealView = view.entity === "deal";
     const rules = isDealView ? rulesOf(view) : null;
     const rulesCount = rules ? rules.items.filter((x) => inGrp(mgrById.get(x.managerId)) && ruleBucket(x, rules) === "today").length : 0;
     const want = isDealView ? state.dmode : state.lmode;
     // pipelines with stage rules («В2С Продажа», «B2C Допродажа») have no «Без касаний»: the rules replace the touch check (user's decisions 30.10.2026)
-    const mode = want === "wait" && waitList ? "wait" : want === "undeliv" && undelivList ? "undeliv" : want === "inwork" && inWorkList ? "inwork" : rules ? "rules" : "silent";
-    const waitMode = mode === "wait", undelivMode = mode === "undeliv", inworkMode = mode === "inwork";
+    const mode = want === "wait" && waitList ? "wait" : want === "undeliv" && undelivList ? "undeliv" : want === "inwork" && inWorkList ? "inwork" : want === "inworky" && inWorkYList ? "inworky" : rules ? "rules" : "silent";
+    const waitMode = mode === "wait", undelivMode = mode === "undeliv", inworkMode = mode === "inwork" || mode === "inworky", yMode = mode === "inworky";
     const modes = [];
     if (rules) modes.push(["rules", "Работа с воронкой", rulesCount + " сегодня"]);
     else modes.push(["silent", isDealView ? "Без касаний" : "Без касаний 24 часа", items.length]);
     if (waitList) modes.push(["wait", "Клиент ждёт ответа", waitList.length]);
     if (inWorkList) modes.push(["inwork", "Взят в работу: не звонили сегодня", inWorkList.length]);
+    if (inWorkYList) modes.push(["inworky", "не звонили вчера", inWorkYList.length]);
     if (undelivList) modes.push(["undeliv", "Ошибка отправки", undelivList.length]);
     const lm = $("lmode");
     lm.hidden = modes.length < 2;
@@ -1238,7 +1248,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     if (mode === "rules") return renderRules(rules, snap, mgrById, inGrp, state.pipe === 27 ? snap.managers : extra);
     if (waitMode) items = waitList;
     if (undelivMode) items = undelivList;
-    if (inworkMode) items = inWorkList;
+    if (inworkMode) items = yMode ? inWorkYList : inWorkList;
     $("only-wait-box").hidden = waitMode || undelivMode || inworkMode;
     // «Взят в работу»: per manager — on the stage, with a phone, not called today
     const iw = new Map();
@@ -1261,13 +1271,15 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       ? [...snap.managers, ...extra.filter((m) => !snap.managers.some((x) => x.id === m.id))].filter((m) => inGrp(m) && (authors.has(m.id) || (!sel && snap.managers.includes(m))))
       : sel ? [...snap.managers, ...extra].filter((m) => inGrp(m) && open(m.id) > 0) : managers;
 
-    $("title").textContent = inworkMode ? "Взят в работу: не звонили сегодня" : waitMode ? "Клиент ждёт ответа" : undelivMode ? (view.entity === "deal" ? "Сделки: ошибка отправки" : "Лиды: ошибка отправки") : noun.heading;
+    $("title").textContent = yMode ? "Взят в работу: вчера весь день не звонили" : inworkMode ? "Взят в работу: не звонили сегодня" : waitMode ? "Клиент ждёт ответа" : undelivMode ? (view.entity === "deal" ? "Сделки: ошибка отправки" : "Лиды: ошибка отправки") : noun.heading;
     if (undelivMode) {
       $("sub").textContent = "Сегодня менеджер написал клиенту, Wazzup не доставил, и до клиента после этого ничего не дошло · открытые и закрытые " + noun.acc;
       const u = state.undeliv;
       $("note").textContent = NOTE_UNDELIV + " Последняя проверка — " + fmt.format(new Date(u.updatedAt)) + " МСК" + (u.error ? "; следующая не удалась: " + u.error : "") + ".";
     } else if (inworkMode) {
-      $("sub").textContent = "Группы продаж B2C МСК и НСК · лиды на этапе «Взят в работу» с номером телефона, которым сегодня не было ни одного исходящего звонка";
+      $("sub").textContent = yMode
+        ? "Группы продаж B2C МСК и НСК · лиды на этапе «Взят в работу» с номером телефона, которым вчера, " + state.workedY.day.slice(8, 10) + "." + state.workedY.day.slice(5, 7) + ", за весь день не было ни одного исходящего звонка · менеджеры, у кого вчера был выходной, не учитываются"
+        : "Группы продаж B2C МСК и НСК · лиды на этапе «Взят в работу» с номером телефона, которым сегодня не было ни одного исходящего звонка";
       $("note").textContent = NOTE_INWORK;
     } else if (waitMode) {
       $("sub").textContent = "Группы продаж B2C МСК и НСК · открытые лиды, где клиент написал последним, а мы не ответили ни в чате, ни состоявшимся звонком";
@@ -1290,7 +1302,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     $("s-total").textContent = items.length;
     const iwTot = [...iw.entries()].filter(([id]) => shownManagers.some((m) => m.id === id)).reduce((a, [, c]) => ({ all: a.all + c.all, phone: a.phone + c.phone, never: a.never + c.never }), { all: 0, phone: 0, never: 0 });
     $("s-total-l").textContent = inworkMode
-      ? plural(items.length, ["лиду с телефоном сегодня не звонили", "лидам с телефоном сегодня не звонили", "лидам с телефоном сегодня не звонили"])
+      ? plural(items.length, yMode ? ["лиду с телефоном вчера весь день не звонили", "лидам с телефоном вчера весь день не звонили", "лидам с телефоном вчера весь день не звонили"] : ["лиду с телефоном сегодня не звонили", "лидам с телефоном сегодня не звонили", "лидам с телефоном сегодня не звонили"])
       : waitMode
       ? plural(items.length, ["лид, где клиент ждёт ответа,", "лида, где клиент ждёт ответа,", "лидов, где клиент ждёт ответа,"]) + " из " + openTotal + " открытых"
       : undelivMode ? plural(items.length, noun.forms) + ", где сообщение сегодня не дошло"
@@ -1316,17 +1328,21 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       for (const k of ["c", "h", "w"]) if (cnt[k]) { const i = el("i", { class: k }); i.style.width = (cnt[k] / ls.length) * 100 + "%"; bar.append(i); }
       const card = el("button", {
         type: "button", class: "mgr" + (ls.length ? "" : " zero"), "aria-pressed": String(state.manager === m.id),
-        title: ls.length ? "Показать список" : inworkMode ? "Всем лидам с телефоном сегодня звонили" : waitMode ? "Никто не ждёт ответа" : undelivMode ? "Все сообщения дошли" : "Просрочек нет",
+        title: ls.length ? "Показать список" : yMode ? (worked[m.id] === true ? "Вчера звонили всем лидам с телефоном" : "Вчера был выходной — не проверяется") : inworkMode ? "Всем лидам с телефоном сегодня звонили" : waitMode ? "Никто не ждёт ответа" : undelivMode ? "Все сообщения дошли" : "Просрочек нет",
       },
         el("div", { class: "mgr-top" },
           el("div", {}, el("div", { class: "mgr-name", text: m.name }), el("div", { class: "mgr-grp", text: grpName(m.group) })),
           el("div", { class: "mgr-count" }, String(ls.length), undelivMode ? null : el("small", { text: " / " + (inworkMode ? iwOf(m.id).phone : open(m.id)) }))),
         bar,
-        el("div", { class: "mgr-meta" },
-          inworkMode ? el("span", { title: "Лидов на этапе «Взят в работу» / из них с телефоном", text: "на этапе " + iwOf(m.id).all + " · с тел. " + iwOf(m.id).phone }) : null,
-          inworkMode ? (iwOf(m.id).never ? el("span", { class: "wait", text: iwOf(m.id).never + " без звонков" }) : null) :
+        // «Взят в работу»: labelled rows — the big number alone read as «без звонков» (user, 10.12.2026)
+        ...(inworkMode ? [
+          el("div", { class: "mgr-meta" }, el("span", { text: yMode ? "Вчера не звонили" : "Сегодня не звонили" }),
+            yMode && worked[m.id] !== true ? el("span", { text: "вчера выходной" }) : el("span", { class: ls.length ? "wait" : "", title: "Лидов с телефоном без звонка / всего лидов с телефоном", text: ls.length + " из " + iwOf(m.id).phone })),
+          el("div", { class: "mgr-meta" }, el("span", { text: "Ни разу не звонили" }), el("span", { class: iwOf(m.id).never ? "wait" : "", text: String(iwOf(m.id).never) })),
+          el("div", { class: "mgr-meta" }, el("span", { text: "Всего на этапе" }), el("span", { text: String(iwOf(m.id).all) })),
+        ] : [el("div", { class: "mgr-meta" },
           el("span", { text: undelivMode ? (!ls.length ? "всё дошло" : ls.some((x) => x.closed) ? ls.filter((x) => x.closed).length + " из них закрыты" : "все открыты") : cnt.c ? cnt.c + " " + lv.crit : ls.length ? lv.below : "всё в порядке" }),
-          waiting ? el("span", { class: "wait", text: waiting + " ждут ответа" }) : null));
+          waiting ? el("span", { class: "wait", text: waiting + " ждут ответа" }) : null)]));
       if (ls.length) card.addEventListener("click", () => {
         state.manager = state.manager === m.id ? null : m.id;
         render();
@@ -1338,7 +1354,9 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     // список — только по выбранному менеджеру
     const list = $("list"); list.replaceChildren();
     if (!state.manager) {
-      list.append(el("div", { class: "empty", text: inworkMode
+      list.append(el("div", { class: "empty", text: yMode
+        ? (items.length ? "Нажмите на менеджера, чтобы увидеть лиды «Взят в работу», которым вчера весь день не звонили." : "Вчера всем лидам «Взят в работу» с телефоном звонили.")
+        : inworkMode
         ? (items.length ? "Нажмите на менеджера, чтобы увидеть лиды «Взят в работу», которым сегодня не звонили." : "Сегодня звонили всем лидам «Взят в работу» с телефоном.")
         : waitMode
         ? (items.length ? "Нажмите на менеджера, чтобы увидеть лиды, где клиент ждёт ответа." : "Сейчас никто из клиентов не ждёт ответа.")
@@ -1379,11 +1397,12 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
         el("td", {}, el("a", { href: snap.portal + "/crm/lead/details/" + x.id + "/", target: "_blank", rel: "noopener", text: "#" + x.id })),
         el("td", { text: fmt.format(new Date(x.moved)) }),
         el("td", { class: "num" }, el("span", { class: "pill " + sev(x.hours), text: dur(x.hours) })),
-        el("td", {}, x.lastCall ? el("span", { text: fmt.format(new Date(x.lastCall)) }) : el("span", { class: "chip wait", text: "ни разу не звонили" })),
+        el("td", {}, (yMode ? x.prevCall : x.lastCall) ? el("span", { text: fmt.format(new Date(yMode ? x.prevCall : x.lastCall)) }) : el("span", { class: "chip wait", text: "ни разу не звонили" }),
+          yMode && x.lastCall && Date.parse(x.lastCall) >= today ? el("div", { class: "muted", text: "сегодня уже звонили" }) : null),
         el("td", {}, hintCell(state.hints[x.id], x))));
       list.append(el("h2", { text: "Взят в работу · " + m.name }), el("div", { class: "group" },
         el("div", { class: "group-head" },
-          el("div", {}, el("b", { text: m.name }), el("span", { text: "  сегодня не звонили " + ls.length + " из " + c.phone + " с телефоном · на этапе " + c.all + " · " + grpName(m.group) })),
+          el("div", {}, el("b", { text: m.name }), el("span", { text: (yMode ? "  вчера не звонили " : "  сегодня не звонили ") + ls.length + " из " + c.phone + " с телефоном · на этапе " + c.all + " · " + grpName(m.group) })),
           close),
         el("div", { class: "tbl-wrap" }, el("table", { class: "hinted" },
           el("thead", {}, el("tr", {}, ...["Лид", "На этапе с (МСК)", "Без звонка", "Последний звонок", "Подсказка"].map((h) => el("th", { text: h })))),
@@ -1449,6 +1468,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       if (body.snapshot) state.snap = body.snapshot;
       state.hints = body.hints || {};
       state.undeliv = body.undelivered || null;
+      state.workedY = body.workedYesterday || null;
       state.loadError = null;
     } catch (e) {
       state.loadError = "нет связи с сервером";

@@ -102,10 +102,17 @@ test("inWorkLead: last outgoing call, stage entry time, phone", () => {
     { DIRECTION: "1", START_TIME: "2026-12-09T09:00:00+03:00", CREATED: "2026-12-09T09:00:00+03:00" },
     { DIRECTION: "2", START_TIME: "2026-12-08T15:00:00+03:00", CREATED: "2026-12-08T15:01:00+03:00" },
   ];
-  assert.deepEqual(inWorkLead(it, calls, 7), {
-    id: 5, managerId: 7, hasPhone: true, created: "2026-12-01T07:00:00.000Z", moved: "2026-12-02T08:00:00.000Z", lastCall: "2026-12-08T12:00:00.000Z",
+  const today = Date.parse("2026-12-09T00:00:00+03:00");
+  assert.deepEqual(inWorkLead(it, calls, 7, today), {
+    id: 5, managerId: 7, hasPhone: true, created: "2026-12-01T07:00:00.000Z", moved: "2026-12-02T08:00:00.000Z",
+    lastCall: "2026-12-08T12:00:00.000Z", prevCall: "2026-12-08T12:00:00.000Z",
   });
-  const r = inWorkLead({ ID: "6", HAS_PHONE: "N", DATE_CREATE: "2026-12-01T10:00:00+03:00" }, [], 7);
+  // called today too: lastCall is today's, prevCall the latest one before today
+  const both = inWorkLead(it, [{ DIRECTION: "2", START_TIME: "2026-12-09T10:00:00+03:00" }, ...calls], 7, today);
+  assert.equal(both.lastCall, "2026-12-09T07:00:00.000Z");
+  assert.equal(both.prevCall, "2026-12-08T12:00:00.000Z");
+  const r = inWorkLead({ ID: "6", HAS_PHONE: "N", DATE_CREATE: "2026-12-01T10:00:00+03:00" }, [], 7, today);
+  assert.equal(r.prevCall, null);
   assert.equal(r.lastCall, null);
   assert.equal(r.moved, "2026-12-01T07:00:00.000Z");
   assert.equal(r.hasPhone, false);

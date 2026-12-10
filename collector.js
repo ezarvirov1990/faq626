@@ -23,14 +23,18 @@ export const NO_TOUCH_LEAD_STAGES = new Set(["PROCESSED", "1", "UC_ZLGN0N", "UC_
 export const IN_WORK_STAGE = "IN_PROCESS";
 
 // A lead on «Взят в работу»: phone, when it got onto the stage, the last outgoing call (any result — a dial
-// attempt is the ping). calls — the lead's call activities, newest first (DIRECTION 2 = outgoing).
-export function inWorkLead(it, calls, managerId) {
-  const out = (calls || []).find((c) => String(c.DIRECTION) === "2");
+// attempt is the ping) and the last one before today (MSK) — for «вчера весь день не звонили».
+// calls — the lead's call activities, newest first (DIRECTION 2 = outgoing); dayStart — today 00:00 MSK.
+export function inWorkLead(it, calls, managerId, dayStart) {
+  const at = (c) => Date.parse(c.START_TIME || c.CREATED);
+  const out = (calls || []).filter((c) => String(c.DIRECTION) === "2" && Number.isFinite(at(c))).sort((a, b) => at(b) - at(a));
+  const prev = out.find((c) => at(c) < dayStart);
   const t = (s) => (s && Number.isFinite(Date.parse(s)) ? new Date(Date.parse(s)).toISOString() : null);
+  const iso = (c) => (c ? new Date(at(c)).toISOString() : null);
   return {
     id: Number(it.ID), managerId, hasPhone: it.HAS_PHONE === "Y",
     created: t(it.DATE_CREATE), moved: t(it.MOVED_TIME) || t(it.DATE_CREATE),
-    lastCall: out ? t(out.START_TIME || out.CREATED) : null,
+    lastCall: iso(out[0]), prevCall: iso(prev),
   };
 }
 
@@ -371,7 +375,7 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
       const itemCalls = calls["call_" + it.ID] || [];
       const lastCall = itemCalls.length ? Date.parse(itemCalls[0].CREATED) : 0;
       touches.push(...itemCalls.map((x) => Date.parse(x.CREATED)));
-      if (spec.entity === "lead" && it[spec.stageField] === IN_WORK_STAGE) inWork.push(inWorkLead(it, itemCalls, managerId));
+      if (spec.entity === "lead" && it[spec.stageField] === IN_WORK_STAGE) inWork.push(inWorkLead(it, itemCalls, managerId, mskDayStart(now)));
       if (spec.pipeline === RULE_PIPELINE && spec.primary) {
         // open tasks for the stage rules — the same set the «Задачи» tab checks (own, else the lead's bound to the deal)
         const own = calls["task_" + it.ID] || [];
