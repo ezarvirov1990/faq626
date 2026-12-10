@@ -7,11 +7,12 @@ import { createBitrix, collectSnapshot, loadConfig, mergeDealPipelines } from ".
 import { mergeHints } from "./hints.js";
 import { collectLive, dialStats } from "./activity.js";
 import { mskDayStart } from "./tasks.js";
-import { decideAlerts, alertText, createMattermost, alertRecipient, BACKUP_ID, SCHEDULES, idleDay } from "./alerts.js";
+import { decideAlerts, alertText, createMattermost, alertRecipient, BACKUP_ID, SCHEDULES, idleDay, MIN_WORKDAY_ACTIONS } from "./alerts.js";
 import { collectWeek, weekStart, SUVVY_ID } from "./weekstats.js";
 import { collectUndelivered } from "./undelivered.js";
 import { activityByHour, collectPayments } from "./hourly.js";
 import { collectReplies } from "./replies.js";
+import { collectReglament } from "./reglament.js";
 import { collectCorp } from "./corp.js";
 import { collectService, collectServiceTasks, serviceCache, SERVICE_TEAM } from "./service.js";
 
@@ -301,6 +302,43 @@ async function workedYesterday() {
   return data;
 }
 
+// «Регламент новых лидов» (reglament.js, user's rules 10.12.2026): new leads taken to «Взят в работу» in the last 7 days,
+// own run every REGLAMENT_MINUTES (15); final results are kept in DATA_DIR/reglament.json and not fetched again
+const reglamentFile = env.DATA_DIR ? path.join(env.DATA_DIR, "reglament.json") : null;
+const reglament = { data: null, running: false };
+if (reglamentFile) {
+  try { reglament.data = JSON.parse(await readFile(reglamentFile, "utf8")); } catch (e) { if (e.code !== "ENOENT") log("reglament read error:", e.message); }
+}
+const REGLAMENT_MS = Number(env.REGLAMENT_MINUTES || 15) * 60e3;
+// Shift days of 2/2 managers: MSK days (their time zone) with MIN_WORKDAY_ACTIONS+ actions — saved feed days and today
+async function workedDaysSince(from) {
+  const n = new Map(); // id → Map(day → count)
+  const add = (day, events) => { for (const e of events) { const m = n.get(e.managerId) || new Map(); m.set(day, (m.get(day) || 0) + 1); n.set(e.managerId, m); } };
+  for (const d of await feedDays()) {
+    if (d < isoDay(from)) continue;
+    try { add(d, JSON.parse(await readFile(path.join(feedDir, d + ".json"), "utf8")).events); } catch (e) { log("reglament feed read:", d, e.message); }
+  }
+  const today = mskDayStart(Date.now());
+  add(isoDay(today), dayEvents(today));
+  return new Map([...n].map(([id, m]) => [id, new Set([...m].filter(([, c]) => c >= MIN_WORKDAY_ACTIONS).map(([d]) => d))]));
+}
+async function refreshReglament() {
+  const managers = state.snapshot && state.snapshot.managers;
+  if (reglament.running || !config.webhook || !managers) return;
+  reglament.running = true;
+  try {
+    const now = Date.now(), since = mskDayStart(now) - 7 * DAY_MS;
+    const worked = await workedDaysSince(since - 3 * DAY_MS);
+    reglament.data = await collectReglament(createBitrix(config.webhook), { now, since, managers, schedules: SCHEDULES, workedDays: (id) => worked.get(id) || new Set(), prev: reglament.data, log });
+    if (reglamentFile) { await writeFile(reglamentFile + ".tmp", JSON.stringify(reglament.data), "utf8"); await rename(reglamentFile + ".tmp", reglamentFile); }
+    log(`reglament ok: ${reglament.data.leads.length} leads in ${Math.round((Date.now() - now) / 1000)}s`);
+  } catch (e) {
+    log("reglament error:", e.message);
+  } finally {
+    reglament.running = false;
+  }
+}
+
 async function activityPayload() {
   const now = Date.now();
   const day = mskDayStart(now);
@@ -536,6 +574,7 @@ const server = http.createServer(async (req, res) => {
       hints: state.hints,
       undelivered: undelivered.data && { ...undelivered.data, error: undelivered.error },
       workedYesterday: await workedYesterday(),
+      reglament: reglament.data,
       status: { lastAttemptAt: state.lastAttemptAt, lastError: state.lastError, running: state.running },
     }));
   }
@@ -601,11 +640,12 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(config.port, () => log(`listening on ${config.port}, refresh every ${config.refreshMinutes} min`));
-refresh().then(refreshLive).then(refreshUndelivered).then(() => repliesFor(weekStart(Date.now()))).then(refreshCorp).then(refreshService);
+refresh().then(refreshLive).then(refreshUndelivered).then(() => repliesFor(weekStart(Date.now()))).then(refreshCorp).then(refreshService).then(refreshReglament);
 setInterval(refreshCorp, CORP_MS);
 setInterval(refreshService, SERVICE_MS);
 setInterval(refresh, config.refreshMinutes * 60e3);
 setInterval(refreshLive, LIVE_MS);
 setInterval(() => saveFeedDay(mskDayStart(Date.now())).catch((e) => log("feed save error:", e.message)), 5 * 60e3);
 setInterval(refreshUndelivered, UNDELIVERED_MS);
+setInterval(refreshReglament, REGLAMENT_MS);
 setInterval(() => repliesFor(weekStart(Date.now()), { force: true }), REPLIES_MS);

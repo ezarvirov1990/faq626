@@ -282,6 +282,12 @@ table.conv-tbl tr.muted td { color: var(--muted); }
 table.rules.calm .rule.c { color: var(--ink); }
 table.rules.calm .rule.w { color: var(--muted); }
 .pill.n { background: var(--line); color: var(--ink); }
+/* «Регламент новых лидов»: one mark per required attempt, filled when done */
+.att { display: inline-flex; gap: 3px; vertical-align: -1px; margin-right: 6px; }
+.att i { width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--line); }
+.att i.on { background: var(--ok); border-color: var(--ok); }
+.att.miss i:not(.on) { border-color: var(--crit); }
+.mgr-meta .ok { color: var(--ok); font-weight: 600; }
 .more-rows { display: flex; justify-content: center; padding: 10px; border-top: 1px solid var(--line); }
 
 /* Frosted-glass preview, only with ?glass=1 (user's request 28.10.2026) */
@@ -352,6 +358,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
 
   <div class="toolbar">
     <div class="seg" id="lmode" role="group" aria-label="Что показать" hidden></div>
+    <div class="seg" id="nperiod" role="group" aria-label="Период" hidden></div>
     <div class="seg" id="grp" role="group" aria-label="Группа">
       <button type="button" data-grp="" aria-pressed="true">Все группы</button>
       <button type="button" data-grp="МСК" aria-pressed="false">МСК</button>
@@ -388,11 +395,11 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { ruleStage: null, week: "cur", convOpen: false, bucket: "today", showAll: false, snap: null, hints: {}, undeliv: null, status: null, loadError: null, view: "leads", grp: "", pipe: 27, lmode: "silent", dmode: "rules", onlyWait: false, manager: null, activity: null, feedLimit: 200, feedDay: null, pastFeed: {} };
+  const state = { ruleStage: null, week: "cur", convOpen: false, bucket: "today", showAll: false, snap: null, hints: {}, undeliv: null, status: null, loadError: null, view: "leads", grp: "", pipe: 27, lmode: "silent", nperiod: "week", dmode: "rules", onlyWait: false, manager: null, activity: null, feedLimit: 200, feedDay: null, pastFeed: {} };
   try {
     const s = JSON.parse(localStorage.getItem("ldash") || "{}");
     // «Сделки» open on «В2С Продажа» unless another pipeline was picked
-    state.view = s.view || "leads"; state.grp = s.grp || ""; state.pipe = Number(s.pipe) || 27; state.lmode = ["wait", "undeliv", "inwork", "inworky"].includes(s.lmode) ? s.lmode : "silent"; state.onlyWait = !!s.onlyWait;
+    state.view = s.view || "leads"; state.grp = s.grp || ""; state.pipe = Number(s.pipe) || 27; state.lmode = ["wait", "undeliv", "inwork", "inworky", "norm"].includes(s.lmode) ? s.lmode : "silent"; state.onlyWait = !!s.onlyWait; state.nperiod = ["today", "yday", "week"].includes(s.nperiod) ? s.nperiod : "week";
     // «Сделки» keep their own mode; «Работа с воронкой» unless another one was picked
     if (["silent", "undeliv", "rules"].includes(s.dmode)) state.dmode = s.dmode;
     if (["today", "close", "move", "fill"].includes(s.bucket)) state.bucket = s.bucket;
@@ -403,11 +410,12 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
   if (location.hash === "#wait") { state.view = "leads"; state.lmode = "wait"; }
   if (location.hash === "#undelivered") { state.view = "leads"; state.lmode = "undeliv"; }
   if (location.hash === "#inwork") { state.view = "leads"; state.lmode = "inwork"; }
+  if (location.hash === "#reglament") { state.view = "leads"; state.lmode = "norm"; }
   if (location.hash === "#inwork-yesterday") { state.view = "leads"; state.lmode = "inworky"; }
   // …/#rules — «Сделки» in the «Работа с воронкой» mode; …/#rules/<managerId> — straight to that manager's «На сегодня» list
   const rulesLink = /^#rules(?:\/(\d+))?$/.exec(location.hash);
   if (rulesLink) { state.view = "deals"; state.dmode = "rules"; state.pipe = 27; state.grp = ""; if (rulesLink[1]) { state.manager = Number(rulesLink[1]); state.bucket = "today"; } }
-  function save() { try { localStorage.setItem("ldash", JSON.stringify({ view: state.view, grp: state.grp, pipe: state.pipe, lmode: state.lmode, dmode: state.dmode, onlyWait: state.onlyWait, bucket: state.bucket })); } catch (e) {} }
+  function save() { try { localStorage.setItem("ldash", JSON.stringify({ view: state.view, grp: state.grp, pipe: state.pipe, lmode: state.lmode, dmode: state.dmode, onlyWait: state.onlyWait, nperiod: state.nperiod, bucket: state.bucket })); } catch (e) {} }
 
   const HOUR = 3600e3;
   const NOUNS = {
@@ -1085,6 +1093,115 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       el("div", { class: "stack" }, ...groups), more);
   }
 
+  // «Регламент новых лидов» (user's rules 10.12.2026): within the owner's first 8 working hours after the move to
+  // «Взят в работу» — 3 calls (30+ min apart) and 2 messages with a phone, 3 messages without; a client's answer waives it
+  const NOTE_NORM = "Регламент новых лидов — каждый новый лид, переведённый на этап «Взят в работу», проверяется за первые 8 рабочих часов менеджера после перевода (по его графику; если лид взят под конец смены, остаток переходит на следующую смену, выходные пропускаются). Если у лида есть телефон, нужно 3 исходящих звонка и 2 сообщения в чат; звонки считаются отдельными попытками, только если между ними не меньше 30 минут. Если телефона нет — 3 сообщения в чат. Звонок засчитывается любой, и разговор, и попытка дозвониться. Сообщение — написанное менеджером (из Битрикса или с телефона через Wazzup); шаблоны роботов и бот Suvvy не считаются. Если клиент ответил — написал в чат, поговорил по телефону, лид переведён в «Клиент ответил» или квалифицирован, — норма больше не нужна. Дубли и спам не проверяются. Нарушение засчитывается, когда 8 часов прошли, а попыток меньше нормы. Звонки с личного телефона и переписка вне Битрикса не видны. Данные обновляются раз в 15 минут.";
+  const NPERIODS = [["today", "Сегодня"], ["yday", "Вчера"], ["week", "7 дней"]];
+  function normPeriod(all, now) {
+    const today = mskDay(now);
+    const lo = state.nperiod === "today" ? today : state.nperiod === "yday" ? today - DAY_MS : today - 7 * DAY_MS;
+    const hi = state.nperiod === "yday" ? today : Infinity;
+    return all.filter((x) => { const t = Date.parse(x.entry); return t >= lo && t < hi; });
+  }
+  const NORM_ORDER = { miss: 0, open: 1, ok: 2, contact: 3 };
+  function marks(need, got, miss) {
+    const box = el("span", { class: "att" + (miss && got < need ? " miss" : "") });
+    for (let i = 0; i < need; i++) box.append(el("i", { class: i < got ? "on" : "" }));
+    return box;
+  }
+  const lacks = (x) => {
+    const c = Math.max(0, x.need.calls - x.got.calls), m = Math.max(0, x.need.msgs - x.got.msgs);
+    return [c ? c + " " + plural(c, ["звонка", "звонков", "звонков"]) : null, m ? m + " " + plural(m, ["сообщения", "сообщений", "сообщений"]) : null].filter(Boolean).join(" и ");
+  };
+  function renderNorm(all, snap, mgrById, managers, now) {
+    const R = state.reglament;
+    const items = normPeriod(all, now);
+    const by = (st) => items.filter((x) => x.state === st);
+    const miss = by("miss"), ok = by("ok"), contact = by("contact"), open = by("open");
+    const pl = { today: "сегодня", yday: "вчера", week: "за 7 дней" }[state.nperiod];
+    $("title").textContent = "Регламент новых лидов";
+    $("sub").textContent = "Группы продаж B2C МСК и НСК · новые лиды, взятые в работу " + pl + " · за первые 8 рабочих часов: с телефоном — 3 звонка и 2 сообщения, без телефона — 3 сообщения";
+    $("note").textContent = NOTE_NORM + " Последний расчёт — " + fmt.format(new Date(R.updatedAt)) + " МСК.";
+    $("only-wait-box").hidden = true;
+    $("legend").hidden = true;
+    const np = $("nperiod"); np.hidden = false;
+    np.replaceChildren(...NPERIODS.map(([k, t]) => {
+      const b = el("button", { type: "button", "aria-pressed": String(state.nperiod === k) }, t);
+      b.addEventListener("click", () => { state.nperiod = k; state.manager = null; save(); render(); });
+      return b;
+    }));
+    document.querySelector(".stats").classList.add("rules");
+    const checked = miss.length + ok.length;
+    $("s-total").textContent = miss.length;
+    $("s-total-l").textContent = plural(miss.length, ["нарушение", "нарушения", "нарушений"]) + " регламента · из " + checked + " " + plural(checked, ["лида", "лидов", "лидов"]) + ", где клиент не ответил";
+    $("s-wait").textContent = ok.length;
+    $("s-wait-l").textContent = "выполнили норму полностью";
+    $("s-week").textContent = contact.length;
+    $("s-crit-l").textContent = "клиент ответил — норма не нужна";
+    $("s-mgr").textContent = open.length;
+    $("s-mgr-l").textContent = "8 рабочих часов ещё идут";
+
+    const byMgr = new Map();
+    for (const x of items) { if (!byMgr.has(x.managerId)) byMgr.set(x.managerId, []); byMgr.get(x.managerId).push(x); }
+    const cnt = (id, st) => (byMgr.get(id) || []).filter((x) => x.state === st).length;
+    const shown = managers.filter((m) => byMgr.has(m.id))
+      .sort((a, b) => cnt(b.id, "miss") - cnt(a.id, "miss") || a.name.localeCompare(b.name, "ru"));
+    if (state.manager && !byMgr.has(state.manager)) state.manager = null;
+    const box = $("mgrs"); box.replaceChildren();
+    for (const m of shown) {
+      const ls = byMgr.get(m.id), mi = ls.filter((x) => x.state === "miss");
+      const fin = mi.length + cnt(m.id, "ok");
+      const calls = mi.filter((x) => x.got.calls < x.need.calls).length, msgs = mi.filter((x) => x.got.msgs < x.need.msgs).length;
+      const row = (label, v, cls) => el("div", { class: "mgr-meta" }, el("span", { text: label }), el("span", { class: v ? cls || "" : "", text: String(v) }));
+      const card = el("button", { type: "button", class: "mgr" + (mi.length ? "" : " zero"), "aria-pressed": String(state.manager === m.id), title: "Показать лиды" },
+        el("div", { class: "mgr-top" },
+          el("div", {}, el("div", { class: "mgr-name", text: m.name }), el("div", { class: "mgr-grp", text: grpName(m.group) })),
+          el("div", { class: "mgr-count", title: "Нарушений из проверенных лидов (без ответивших клиентов и тех, где 8 часов ещё идут)" }, String(mi.length), el("small", { text: " / " + fin }))),
+        el("div", { class: "mgr-meta" }, el("span", { text: "Нарушений регламента" }), el("span", { class: mi.length ? "wait" : "", text: mi.length + " из " + fin })),
+        row("· не хватило звонков", calls, "wait"),
+        row("· не хватило сообщений", msgs, "wait"),
+        row("Выполнили норму", cnt(m.id, "ok"), "ok"),
+        row("Клиент ответил", cnt(m.id, "contact")),
+        row("Ещё идут 8 часов", cnt(m.id, "open")));
+      card.addEventListener("click", () => {
+        state.manager = state.manager === m.id ? null : m.id;
+        render();
+        if (state.manager) $("list").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+      });
+      box.append(card);
+    }
+    const list = $("list"); list.replaceChildren();
+    if (!state.manager) {
+      list.append(el("div", { class: "empty", text: items.length ? "Нажмите на менеджера, чтобы увидеть его новые лиды: сколько было звонков и сообщений и чего не хватило." : "Новых лидов, взятых в работу " + pl + ", нет." }));
+      return;
+    }
+    const m = mgrById.get(state.manager);
+    const ls = byMgr.get(m.id).slice().sort((a, b) => NORM_ORDER[a.state] - NORM_ORDER[b.state] || b.entry.localeCompare(a.entry));
+    const close = el("button", { type: "button", class: "close", text: "Свернуть" });
+    close.addEventListener("click", () => { state.manager = null; render(); });
+    const times = (arr) => arr.map((t) => fmt.format(new Date(t)).slice(-5)).join(", ");
+    const rows = ls.map((x) => {
+      const isMiss = x.state === "miss";
+      const outcome = x.state === "miss" ? el("span", { class: "chip wait", text: "не хватило " + lacks(x) })
+        : x.state === "ok" ? el("span", { class: "chip", text: "выполнено" })
+        : x.state === "contact" ? el("span", { class: "chip", text: "клиент ответил " + fmt.format(new Date(x.contact)) })
+        : el("span", {}, el("span", { class: "chip stale", text: "идёт до " + (x.end ? fmt.format(new Date(x.end)) : "следующей смены") }), lacks(x) ? el("div", { class: "muted", text: "осталось: " + lacks(x) }) : null);
+      return el("tr", {},
+        el("td", {}, el("a", { href: snap.portal + "/crm/lead/details/" + x.id + "/", target: "_blank", rel: "noopener", text: "#" + x.id })),
+        el("td", { text: fmt.format(new Date(x.entry)) }),
+        el("td", { title: x.calls.length ? "Засчитанные звонки (МСК): " + times(x.calls) : "" }, ...(x.hasPhone ? [marks(x.need.calls, x.got.calls, isMiss), el("span", { class: "muted", text: x.got.calls + " из " + x.need.calls })] : [el("span", { class: "muted", text: "нет телефона" })])),
+        el("td", { title: x.msgs.length ? "Сообщения (МСК): " + times(x.msgs) : "" }, marks(x.need.msgs, Math.min(x.got.msgs, x.need.msgs), isMiss), el("span", { class: "muted", text: x.got.msgs + " из " + x.need.msgs })),
+        el("td", {}, outcome));
+    });
+    list.append(el("h2", { text: "Регламент новых лидов · " + m.name }), el("div", { class: "group" },
+      el("div", { class: "group-head" },
+        el("div", {}, el("b", { text: m.name }), el("span", { text: "  " + pl + ": " + ls.length + " " + plural(ls.length, ["новый лид", "новых лида", "новых лидов"]) + " · нарушений " + ls.filter((x) => x.state === "miss").length + " · " + grpName(m.group) })),
+        close),
+      el("div", { class: "tbl-wrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, ...["Лид", "Взят в работу (МСК)", "Звонки", "Сообщения", "Итог"].map((h) => el("th", { text: h })))),
+        el("tbody", {}, ...rows)))));
+  }
+
   function render() {
     $("only-wait").checked = state.onlyWait;
     renderFresh();
@@ -1186,6 +1303,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const isTasks = state.view === "tasks";
     $("only-wait-box").hidden = isTasks || isFeed;
     $("lmode").hidden = true; // shown below, on «Лиды» only
+    $("nperiod").hidden = true;
     $("stages-box").hidden = true;
     $("legend").hidden = isTasks || isFeed;
     document.querySelector(".stats").classList.toggle("neutral", isFeed);
@@ -1229,12 +1347,14 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const rulesCount = rules ? rules.items.filter((x) => inGrp(mgrById.get(x.managerId)) && ruleBucket(x, rules) === "today").length : 0;
     const want = isDealView ? state.dmode : state.lmode;
     // pipelines with stage rules («В2С Продажа», «B2C Допродажа») have no «Без касаний»: the rules replace the touch check (user's decisions 30.10.2026)
-    const mode = want === "wait" && waitList ? "wait" : want === "undeliv" && undelivList ? "undeliv" : want === "inwork" && inWorkList ? "inwork" : want === "inworky" && inWorkYList ? "inworky" : rules ? "rules" : "silent";
+    const normAll = view.entity === "lead" && state.reglament ? state.reglament.leads.filter((x) => inGrp(mgrById.get(x.managerId))) : null;
+    const mode = want === "norm" && normAll ? "norm" : want === "wait" && waitList ? "wait" : want === "undeliv" && undelivList ? "undeliv" : want === "inwork" && inWorkList ? "inwork" : want === "inworky" && inWorkYList ? "inworky" : rules ? "rules" : "silent";
     const waitMode = mode === "wait", undelivMode = mode === "undeliv", inworkMode = mode === "inwork" || mode === "inworky", yMode = mode === "inworky";
     const modes = [];
     if (rules) modes.push(["rules", "Работа с воронкой", rulesCount + " сегодня"]);
     else modes.push(["silent", isDealView ? "Без касаний" : "Без касаний 24 часа", items.length]);
     if (waitList) modes.push(["wait", "Клиент ждёт ответа", waitList.length]);
+    if (normAll) modes.push(["norm", "Регламент", normPeriod(normAll, now).filter((x) => x.state === "miss").length]);
     if (inWorkList) modes.push(["inwork", "Взят в работу: не звонили сегодня", inWorkList.length]);
     if (inWorkYList) modes.push(["inworky", "не звонили вчера", inWorkYList.length]);
     if (undelivList) modes.push(["undeliv", "Ошибка отправки", undelivList.length]);
@@ -1245,6 +1365,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       b.addEventListener("click", () => { if (isDealView) state.dmode = key; else state.lmode = key; state.manager = null; state.ruleStage = null; save(); render(); });
       return b;
     }));
+    if (mode === "norm") return renderNorm(normAll, snap, mgrById, managers, now);
     if (mode === "rules") return renderRules(rules, snap, mgrById, inGrp, state.pipe === 27 ? snap.managers : extra);
     if (waitMode) items = waitList;
     if (undelivMode) items = undelivList;
@@ -1469,6 +1590,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       state.hints = body.hints || {};
       state.undeliv = body.undelivered || null;
       state.workedY = body.workedYesterday || null;
+      state.reglament = body.reglament || null;
       state.loadError = null;
     } catch (e) {
       state.loadError = "нет связи с сервером";
