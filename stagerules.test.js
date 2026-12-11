@@ -90,6 +90,19 @@ test("Готов оплачивать: empty or past payment date is red, no att
   assert.deepEqual(codes(today), []);
 });
 
+test("Готов оплачивать: a pay day ahead in the field or in an open task — the deal waits, no violations", () => {
+  const past = Date.parse("2026-10-20T00:00:00+03:00");
+  // deal 930052: field left in the past, the task moved to the day the client named
+  const task = stageRules(deal({ stageId: st.ready, movedAt: now - 8 * DAY, payDate: past, tasks: [now + 7 * DAY] }), now);
+  assert.deepEqual(codes(task), []);
+  assert.equal(task.over, false);
+  assert.deepEqual(codes(stageRules(deal({ stageId: st.ready, movedAt: now - 8 * DAY, tasks: [now + 7 * DAY] }), now)), []);
+  assert.deepEqual(codes(stageRules(deal({ stageId: st.ready, movedAt: now - 8 * DAY, payDate: now + 2 * DAY }), now)), []);
+  // only an overdue task — still checked
+  const old = stageRules(deal({ stageId: st.ready, movedAt: now - 8 * DAY, payDate: past, tasks: [past] }), now);
+  assert.ok(codes(old).includes("over:c") && codes(old).includes("paydate:c"));
+});
+
 test("Дожимаем: daily attempts only on working days; a reply needs a reason comment and a move", () => {
   const base = { stageId: st.push, movedAt: now - 3 * DAY, attempts: [now - 3 * DAY], comments: [now - 3 * DAY] };
   assert.deepEqual(codes(stageRules(deal({ ...base, replies: [now - 3 * DAY + 3600e3] }), now)), ["move:w", "reason:w", "rhythm:w"]);

@@ -167,7 +167,11 @@ export function stageRules(d, now) {
     if (st.key === "product" && !(d.amount > 0)) add("amount", "w", "Не указана сумма сделки");
     if (st.key === "product" && d.amount > BIG_AMOUNT) add("bigamount", "w", "Проверьте сумму — больше " + BIG_AMOUNT.toLocaleString("ru-RU") + " ₽");
   }
-  if (st.key === "ready") {
+  // «Готов оплачивать»: the client named a pay day ahead — the field, or an open task due today or later (managers often
+  // move only the task: deal 930052, task 18.12 with the field left at 02.12; the user, 11.12.2026). Until that day the
+  // deal waits: no «over», no past pay date, no missed pay day
+  const payAhead = st.key === "ready" && ((d.payDate && mskDay(d.payDate) >= today) || dated.some((t) => mskDay(t) >= today));
+  if (st.key === "ready" && !payAhead) {
     if (over) add("over", "c", `На этапе ${days(full)} — больше 2`);
     if (!d.payDate) add("paydate", "c", "Не указана «Дата Готов оплачивать»");
     else if (mskDay(d.payDate) < today) add("paydate", "c", `Дата оплаты ${ddmm(d.payDate)} прошла — проверить оплату; не оплатил — в «Дожимаем»`);
@@ -181,7 +185,7 @@ export function stageRules(d, now) {
     if (lastReply && now - lastReply > DAY) add("move", "w", "Клиент ответил — перевести в «Готов оплачивать» с новой датой или в «Выбран продукт»");
   }
   rules.sort((a, b) => (a.level === b.level ? 0 : a.level === "c" ? -1 : 1));
-  return { stage: st.key, daysOnStage: full, over, attempts: attemptDays.size, lastAttempt, lastReply, lastComment, hasTask: tasks ? tasks.length > 0 : null, taskDue, rules };
+  return { stage: st.key, daysOnStage: full, over: over && !payAhead, attempts: attemptDays.size, lastAttempt, lastReply, lastComment, hasTask: tasks ? tasks.length > 0 : null, taskDue, rules };
 }
 
 // «B2C Допродажа»: «Консультация проведена» and «Взят в работу» — up to 5 days each, NPS and its comment filled from
