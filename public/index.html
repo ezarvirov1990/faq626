@@ -410,7 +410,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
   try {
     const s = JSON.parse(localStorage.getItem("ldash") || "{}");
     // «Сделки» open on «В2С Продажа» unless another pipeline was picked
-    state.view = s.view || "leads"; state.grp = s.grp || ""; state.pipe = Number(s.pipe) || 27; state.lmode = ["wait", "undeliv", "inwork", "inworky", "norm"].includes(s.lmode) ? s.lmode : "silent"; state.onlyWait = !!s.onlyWait; state.nperiod = ["today", "yday", "week"].includes(s.nperiod) ? s.nperiod : "week";
+    state.view = s.view || "leads"; state.grp = s.grp || ""; state.pipe = Number(s.pipe) || 27; state.lmode = ["wait", "undeliv", "inwork", "inworky", "inworko", "norm"].includes(s.lmode) ? s.lmode : "silent"; state.onlyWait = !!s.onlyWait; state.nperiod = ["today", "yday", "week"].includes(s.nperiod) ? s.nperiod : "week";
     // «Сделки» keep their own mode; «Работа с воронкой» unless another one was picked
     if (["silent", "undeliv", "rules"].includes(s.dmode)) state.dmode = s.dmode;
     if (["today", "close", "move", "fill"].includes(s.bucket)) state.bucket = s.bucket;
@@ -422,6 +422,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
   if (location.hash === "#undelivered") { state.view = "leads"; state.lmode = "undeliv"; }
   if (location.hash === "#inwork") { state.view = "leads"; state.lmode = "inwork"; }
   if (location.hash === "#reglament") { state.view = "leads"; state.lmode = "norm"; }
+  if (location.hash === "#inwork-day") { state.view = "leads"; state.lmode = "inworko"; }
   if (location.hash === "#inwork-yesterday") { state.view = "leads"; state.lmode = "inworky"; }
   // …/#rules — «Сделки» in the «Работа с воронкой» mode; …/#rules/<managerId> — straight to that manager's «На сегодня» list
   const rulesLink = /^#rules(?:\/(\d+))?$/.exec(location.hash);
@@ -446,6 +447,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     // «Не доставлено»: how long ago the undelivered message was sent
     undeliv: { h: 1, c: 3, legend: ["до 1 часа", "1–3 часа", "больше 3 часов"], crit: "больше 3 часов", below: "до 3 часов" },
     // «Взят в работу»: how long since the last outgoing call (or since the lead got onto the stage)
+    inworko: { h: 72, c: 168, legend: ["1–3 суток", "3–7 суток", "больше 7 суток"], crit: "больше 7 суток", below: "до 7 суток" },
     inwork: { h: 24, c: 72, legend: ["до 1 суток", "1–3 суток", "больше 3 суток"], crit: "больше 3 суток", below: "до 3 суток" },
   };
   let lv = LEVELS.lead;
@@ -499,6 +501,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
 
   const NOTE_TOUCH = $("note").textContent;
   const NOTE_WAIT = "Клиент ждёт ответа — в чате открытого лида последним написал клиент, и после этого не было ни нашего сообщения (менеджера или бота), ни состоявшегося звонка. Попытка дозвона без разговора ответом не считается — такой лид остаётся в списке с пометкой «звонили, не дозвонились». Возраст лида не важен: сюда попадают и новые обращения, и вернувшиеся клиенты. Время ожидания идёт подряд, включая ночь и выходные. Данные из Bitrix24 обновляются раз в 15 минут.";
+  const NOTE_INWORKO = "Взят в работу — открытые лиды на этапе «Взят в работу». Лид может находиться на этапе не больше суток; в списке — все лиды, перешедшие на этап больше 24 часов назад (часы идут подряд, ночь и выходные тоже). Время на этапе — от последнего перехода на этап.";
   const NOTE_INWORK = "Взят в работу — открытые лиды на этапе «Взят в работу». В списке — лиды с номером телефона, которым менеджер сегодня (по Москве) ещё ни разу не звонил. Звонком считается любой исходящий звонок по лиду — и состоявшийся разговор, и попытка дозвониться. Сообщения в чат звонком не считаются. Цвет — сколько прошло с последнего исходящего звонка, а если звонков не было — с перевода лида на этап. На карточке менеджера: сколько лидов у него на этапе, сколько из них с телефоном и скольким сегодня не звонили. Режим «Не звонили вчера» — лиды с телефоном, которые вчера уже были на этапе «Взят в работу» и за весь вчерашний день (по Москве) не получили ни одного исходящего звонка. Менеджеры, у кого вчера был выходной (по графику, по графику отсутствий, а при графике 2/2 — день почти без действий в Битриксе), в этой проверке не учитываются. Данные из Bitrix24 обновляются раз в 15 минут.";
   const NOTE_UNDELIV = "Ошибка отправки — сегодня менеджер написал клиенту в чат, Wazzup сообщение не доставил, и после этого до клиента ничего не дошло: ни другое наше сообщение, ни ответ самого клиента. Сюда попадают и закрытые лиды и сделки — именно их легко потерять. Не учитываются шаблоны роботов, Савви и служебные уведомления (о заказе, курьере, готовом отчёте). Запись уходит из списка, когда наше следующее сообщение дошло или клиент написал сам. Проверка — раз в 15 минут.";
   const NOTE_GENCONF = "Правила этапов «ГенКонф2026» (клиенты, которые не оплатили билет): Новая заявка — сразу перевести в «Взят в работу» и связаться; Взят в работу — до 30 дней: проконсультировать по конференции и тарифам, выяснить категорию билета и когда клиент планирует оплатить, попытка связаться 2 раза в неделю (не реже чем раз в 4 дня), в сделке должен быть комментарий менеджера, клиент не отвечает больше 10 дней — сделку можно закрыть; Выбрал категорию билета — заполнено «Список товаров_нью» (категория билета) и в комментарии написано, почему клиент сейчас не оплачивает; Готов оплачивать — заполнена «Ожидаемая дата оплаты (Готов оплачивать)», дата не просрочена. Этапы после покупки билета и «Не дозвон о переносе» не проверяются. Попытка — день, когда менеджер написал (в том числе с телефона или шаблоном из Wazzup) или позвонил. Сделки разложены на четыре части: «На сегодня» — попытка по графику, новая заявка, дата оплаты; «Двигай дальше» — больше 30 дней на «Взят в работу»; «К закрытию» — клиент не отвечает больше 10 дней; «Заполнить карточку» — нет комментария, причины неоплаты или категории билета. Показаны сделки группы доппродаж B2C. Данные из Bitrix24 обновляются раз в 15 минут.";
@@ -1352,6 +1355,10 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
           return { ...x, silentSince: since, lastActivity: x.lastCall || since, hours: (now - Date.parse(since)) / HOUR };
         })
       : null;
+    // «Больше суток на этапе»: a lead may stay on «Взят в работу» at most 24 hours (the user's rule 11.12.2026), any lead, wall-clock
+    const inWorkOList = inWorkAll
+      ? inWorkAll.filter((x) => now - Date.parse(x.moved) > DAY_MS).map((x) => ({ ...x, silentSince: x.moved, lastActivity: x.lastCall || x.moved, hours: (now - Date.parse(x.moved)) / HOUR }))
+      : null;
     // «Работа с воронкой» (stage rules): «В2С Продажа» only, the first mode there; the count is the «На сегодня» bucket
     const isDealView = view.entity === "deal";
     const rules = isDealView ? rulesOf(view) : null;
@@ -1359,14 +1366,15 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const want = isDealView ? state.dmode : state.lmode;
     // pipelines with stage rules («В2С Продажа», «B2C Допродажа») have no «Без касаний»: the rules replace the touch check (user's decisions 30.10.2026)
     const normAll = view.entity === "lead" && state.reglament ? state.reglament.leads.filter((x) => inGrp(mgrById.get(x.managerId))) : null;
-    const mode = want === "norm" && normAll ? "norm" : want === "wait" && waitList ? "wait" : want === "undeliv" && undelivList ? "undeliv" : want === "inwork" && inWorkList ? "inwork" : want === "inworky" && inWorkYList ? "inworky" : rules ? "rules" : "silent";
-    const waitMode = mode === "wait", undelivMode = mode === "undeliv", inworkMode = mode === "inwork" || mode === "inworky", yMode = mode === "inworky";
+    const mode = want === "norm" && normAll ? "norm" : want === "wait" && waitList ? "wait" : want === "undeliv" && undelivList ? "undeliv" : want === "inwork" && inWorkList ? "inwork" : want === "inworky" && inWorkYList ? "inworky" : want === "inworko" && inWorkOList ? "inworko" : rules ? "rules" : "silent";
+    const waitMode = mode === "wait", undelivMode = mode === "undeliv", inworkMode = mode === "inwork" || mode === "inworky" || mode === "inworko", yMode = mode === "inworky", oMode = mode === "inworko";
     const modes = [];
     // [key, label, count, group]
     if (rules) modes.push(["rules", "Работа с воронкой", rulesCount + " сегодня", "Сделки"]);
     else modes.push(["silent", isDealView ? "Без касаний" : "Без касаний 24 часа", items.length, "Касания"]);
     if (waitList) modes.push(["wait", "Клиент ждёт ответа", waitList.length, "Касания"]);
     if (normAll) modes.push(["norm", "Регламент", normPeriod(normAll, now).filter((x) => x.state === "miss").length, "Этап «Взят в работу»"]);
+    if (inWorkOList) modes.push(["inworko", "Больше суток на этапе", inWorkOList.length, "Этап «Взят в работу»"]);
     if (inWorkList) modes.push(["inwork", "Не звонили сегодня", inWorkList.length, "Этап «Взят в работу»"]);
     if (inWorkYList) modes.push(["inworky", "Не звонили вчера", inWorkYList.length, "Этап «Взят в работу»"]);
     if (undelivList) modes.push(["undeliv", "Ошибка отправки", undelivList.length, "Касания"]);
@@ -1384,7 +1392,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     if (mode === "rules") return renderRules(rules, snap, mgrById, inGrp, state.pipe === 27 ? snap.managers : extra);
     if (waitMode) items = waitList;
     if (undelivMode) items = undelivList;
-    if (inworkMode) items = yMode ? inWorkYList : inWorkList;
+    if (inworkMode) items = oMode ? inWorkOList : yMode ? inWorkYList : inWorkList;
     $("only-wait-box").hidden = waitMode || undelivMode || inworkMode;
     // «Взят в работу»: per manager — on the stage, with a phone, not called today
     const iw = new Map();
@@ -1398,7 +1406,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const sel = view.pipelines ? view.pipelines.filter((p) => !state.pipe || p.id === state.pipe) : null;
     const open = (id) => sel ? sel.reduce((a, p) => a + (p.openByManager[id] || 0), 0) : view.openByManager[id] || 0;
     const ts = sel ? [...new Set(sel.map((p) => p.thresholdHours))] : [];
-    lv = waitMode ? LEVELS.wait : undelivMode ? LEVELS.undeliv : inworkMode ? LEVELS.inwork : sel ? { ...LEVELS.deal, ...dealLevels(ts) } : LEVELS[view.entity] || LEVELS.lead;
+    lv = waitMode ? LEVELS.wait : undelivMode ? LEVELS.undeliv : oMode ? LEVELS.inworko : inworkMode ? LEVELS.inwork : sel ? { ...LEVELS.deal, ...dealLevels(ts) } : LEVELS[view.entity] || LEVELS.lead;
     const threshold = ts.length === 1 ? ts[0] : view.thresholdHours || snap.thresholdHours;
     // On «Сделки» the cards are whoever owns open deals in the selected pipelines (incl. the upsell group);
     // in «Не доставлено» — also whoever wrote the undelivered messages
@@ -1407,16 +1415,18 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       ? [...snap.managers, ...extra.filter((m) => !snap.managers.some((x) => x.id === m.id))].filter((m) => inGrp(m) && (authors.has(m.id) || (!sel && snap.managers.includes(m))))
       : sel ? [...snap.managers, ...extra].filter((m) => inGrp(m) && open(m.id) > 0) : managers;
 
-    $("title").textContent = yMode ? "Взят в работу: вчера весь день не звонили" : inworkMode ? "Взят в работу: не звонили сегодня" : waitMode ? "Клиент ждёт ответа" : undelivMode ? (view.entity === "deal" ? "Сделки: ошибка отправки" : "Лиды: ошибка отправки") : noun.heading;
+    $("title").textContent = oMode ? "Взят в работу: больше суток на этапе" : yMode ? "Взят в работу: вчера весь день не звонили" : inworkMode ? "Взят в работу: не звонили сегодня" : waitMode ? "Клиент ждёт ответа" : undelivMode ? (view.entity === "deal" ? "Сделки: ошибка отправки" : "Лиды: ошибка отправки") : noun.heading;
     if (undelivMode) {
       $("sub").textContent = "Сегодня менеджер написал клиенту, Wazzup не доставил, и до клиента после этого ничего не дошло · открытые и закрытые " + noun.acc;
       const u = state.undeliv;
       $("note").textContent = NOTE_UNDELIV + " Последняя проверка — " + fmt.format(new Date(u.updatedAt)) + " МСК" + (u.error ? "; следующая не удалась: " + u.error : "") + ".";
     } else if (inworkMode) {
-      $("sub").textContent = yMode
+      $("sub").textContent = oMode
+        ? "Группы продаж B2C МСК и НСК · лиды, которые находятся на этапе «Взят в работу» больше 24 часов — по регламенту лид должен уйти с этапа за сутки"
+        : yMode
         ? "Группы продаж B2C МСК и НСК · лиды на этапе «Взят в работу» с номером телефона, которым вчера, " + state.workedY.day.slice(8, 10) + "." + state.workedY.day.slice(5, 7) + ", за весь день не было ни одного исходящего звонка · менеджеры, у кого вчера был выходной, не учитываются"
         : "Группы продаж B2C МСК и НСК · лиды на этапе «Взят в работу» с номером телефона, которым сегодня не было ни одного исходящего звонка";
-      $("note").textContent = NOTE_INWORK;
+      $("note").textContent = oMode ? NOTE_INWORKO : NOTE_INWORK;
     } else if (waitMode) {
       $("sub").textContent = "Группы продаж B2C МСК и НСК · открытые лиды, где клиент написал последним, а мы не ответили ни в чате, ни состоявшимся звонком";
       $("note").textContent = NOTE_WAIT;
@@ -1432,22 +1442,24 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       const at = fmt.format(new Date(Math.min(...slowSel.map((p) => Date.parse(p.updatedAt)))));
       $("note").textContent = NOTE_TOUCH + " " + (slowSel.length > 1 ? "Данные воронок " + names : "Данные воронки " + names) + " — из сбора в " + at + " МСК.";
     }
-    $("s-crit-l").textContent = inworkMode ? "без звонка " + lv.crit : (waitMode ? "ждут " : undelivMode ? "не дошло " : "без касаний ") + lv.crit + (undelivMode ? " назад" : "");
+    $("s-crit-l").textContent = oMode ? "на этапе " + lv.crit : inworkMode ? "без звонка " + lv.crit : (waitMode ? "ждут " : undelivMode ? "не дошло " : "без касаний ") + lv.crit + (undelivMode ? " назад" : "");
     $("legend").replaceChildren(...["warn", "high", "crit"].map((c, i) => el("span", {}, el("i", { style: "background:var(--" + c + ")" }), lv.legend[i])));
     const openTotal = shownManagers.reduce((a, m) => a + open(m.id), 0);
     $("s-total").textContent = items.length;
     const iwTot = [...iw.entries()].filter(([id]) => shownManagers.some((m) => m.id === id)).reduce((a, [, c]) => ({ all: a.all + c.all, phone: a.phone + c.phone, never: a.never + c.never }), { all: 0, phone: 0, never: 0 });
-    $("s-total-l").textContent = inworkMode
+    $("s-total-l").textContent = oMode
+      ? plural(items.length, ["лид на этапе больше суток", "лида на этапе больше суток", "лидов на этапе больше суток"]) + " из " + iwTot.all
+      : inworkMode
       ? plural(items.length, yMode ? ["лиду с телефоном вчера весь день не звонили", "лидам с телефоном вчера весь день не звонили", "лидам с телефоном вчера весь день не звонили"] : ["лиду с телефоном сегодня не звонили", "лидам с телефоном сегодня не звонили", "лидам с телефоном сегодня не звонили"])
       : waitMode
       ? plural(items.length, ["лид, где клиент ждёт ответа,", "лида, где клиент ждёт ответа,", "лидов, где клиент ждёт ответа,"]) + " из " + openTotal + " открытых"
       : undelivMode ? plural(items.length, noun.forms) + ", где сообщение сегодня не дошло"
       : plural(items.length, noun.forms) + " без касаний из " + openTotal + " открытых";
-    $("s-wait").textContent = inworkMode ? iwTot.never : waitMode ? items.filter((x) => x.attemptAt).length : undelivMode ? items.filter((x) => x.closed).length : items.filter((x) => x.clientWaiting).length;
-    $("s-wait-l").textContent = inworkMode ? "с телефоном, но ни разу не звонили" : waitMode ? "звонили, но не дозвонились" : undelivMode ? "из них уже закрыты" : "клиент написал и ждёт ответа";
+    $("s-wait").textContent = oMode ? items.filter((x) => x.hasPhone && !x.lastCall).length : inworkMode ? iwTot.never : waitMode ? items.filter((x) => x.attemptAt).length : undelivMode ? items.filter((x) => x.closed).length : items.filter((x) => x.clientWaiting).length;
+    $("s-wait-l").textContent = oMode ? "из них с телефоном, но ни разу не звонили" : inworkMode ? "с телефоном, но ни разу не звонили" : waitMode ? "звонили, но не дозвонились" : undelivMode ? "из них уже закрыты" : "клиент написал и ждёт ответа";
     $("s-week").textContent = items.filter((x) => sev(x.hours, x.t) === "c").length;
-    $("s-mgr").textContent = inworkMode ? iwTot.phone : new Set(items.map((x) => x.managerId)).size;
-    $("s-mgr-l").textContent = inworkMode ? plural(iwTot.phone, ["лид с телефоном", "лида с телефоном", "лидов с телефоном"]) + " на этапе · всего на этапе " + iwTot.all : waitMode ? "менеджеров, у кого ждут ответа" : undelivMode ? "менеджеров, чьи сообщения не дошли" : "менеджеров с просрочкой";
+    $("s-mgr").textContent = oMode ? new Set(items.map((x) => x.managerId)).size : inworkMode ? iwTot.phone : new Set(items.map((x) => x.managerId)).size;
+    $("s-mgr-l").textContent = oMode ? "менеджеров с такими лидами" : inworkMode ? plural(iwTot.phone, ["лид с телефоном", "лида с телефоном", "лидов с телефоном"]) + " на этапе · всего на этапе " + iwTot.all : waitMode ? "менеджеров, у кого ждут ответа" : undelivMode ? "менеджеров, чьи сообщения не дошли" : "менеджеров с просрочкой";
 
     // карточки менеджеров
     const byMgr = new Map();
@@ -1464,14 +1476,18 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       for (const k of ["c", "h", "w"]) if (cnt[k]) { const i = el("i", { class: k }); i.style.width = (cnt[k] / ls.length) * 100 + "%"; bar.append(i); }
       const card = el("button", {
         type: "button", class: "mgr" + (ls.length ? "" : " zero"), "aria-pressed": String(state.manager === m.id),
-        title: ls.length ? "Показать список" : yMode ? (worked[m.id] === true ? "Вчера звонили всем лидам с телефоном" : "Вчера был выходной — не проверяется") : inworkMode ? "Всем лидам с телефоном сегодня звонили" : waitMode ? "Никто не ждёт ответа" : undelivMode ? "Все сообщения дошли" : "Просрочек нет",
+        title: ls.length ? "Показать список" : oMode ? "Все лиды на этапе меньше суток" : yMode ? (worked[m.id] === true ? "Вчера звонили всем лидам с телефоном" : "Вчера был выходной — не проверяется") : inworkMode ? "Всем лидам с телефоном сегодня звонили" : waitMode ? "Никто не ждёт ответа" : undelivMode ? "Все сообщения дошли" : "Просрочек нет",
       },
         el("div", { class: "mgr-top" },
           el("div", {}, el("div", { class: "mgr-name", text: m.name }), el("div", { class: "mgr-grp", text: grpName(m.group) })),
-          el("div", { class: "mgr-count" }, String(ls.length), undelivMode ? null : el("small", { text: " / " + (inworkMode ? iwOf(m.id).phone : open(m.id)) }))),
+          el("div", { class: "mgr-count" }, String(ls.length), undelivMode ? null : el("small", { text: " / " + (oMode ? iwOf(m.id).all : inworkMode ? iwOf(m.id).phone : open(m.id)) }))),
         bar,
         // «Взят в работу»: labelled rows — the big number alone read as «без звонков» (user, 10.12.2026)
-        ...(inworkMode ? [
+        ...(oMode ? [
+          el("div", { class: "mgr-meta" }, el("span", { text: "Больше суток на этапе" }), el("span", { class: ls.length ? "wait" : "", text: ls.length + " из " + iwOf(m.id).all })),
+          el("div", { class: "mgr-meta" }, el("span", { text: "· из них больше 3 суток" }), el("span", { class: cnt.h + cnt.c ? "wait" : "", text: String(cnt.h + cnt.c) })),
+          el("div", { class: "mgr-meta" }, el("span", { text: "Всего на этапе" }), el("span", { text: String(iwOf(m.id).all) })),
+        ] : inworkMode ? [
           el("div", { class: "mgr-meta" }, el("span", { text: yMode ? "Вчера не звонили" : "Сегодня не звонили" }),
             yMode && worked[m.id] !== true ? el("span", { text: "вчера выходной" }) : el("span", { class: ls.length ? "wait" : "", title: "Лидов с телефоном без звонка / всего лидов с телефоном", text: ls.length + " из " + iwOf(m.id).phone })),
           el("div", { class: "mgr-meta" }, el("span", { text: "Ни разу не звонили" }), el("span", { class: iwOf(m.id).never ? "wait" : "", text: String(iwOf(m.id).never) })),
@@ -1490,7 +1506,9 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     // список — только по выбранному менеджеру
     const list = $("list"); list.replaceChildren();
     if (!state.manager) {
-      list.append(el("div", { class: "empty", text: yMode
+      list.append(el("div", { class: "empty", text: oMode
+        ? (items.length ? "Нажмите на менеджера, чтобы увидеть лиды, которые больше суток на этапе «Взят в работу»." : "Все лиды на этапе «Взят в работу» меньше суток.")
+        : yMode
         ? (items.length ? "Нажмите на менеджера, чтобы увидеть лиды «Взят в работу», которым вчера весь день не звонили." : "Вчера всем лидам «Взят в работу» с телефоном звонили.")
         : inworkMode
         ? (items.length ? "Нажмите на менеджера, чтобы увидеть лиды «Взят в работу», которым сегодня не звонили." : "Сегодня звонили всем лидам «Взят в работу» с телефоном.")
@@ -1533,15 +1551,15 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
         el("td", {}, el("a", { href: snap.portal + "/crm/lead/details/" + x.id + "/", target: "_blank", rel: "noopener", text: "#" + x.id })),
         el("td", { text: fmt.format(new Date(x.moved)) }),
         el("td", { class: "num" }, el("span", { class: "pill " + sev(x.hours), text: dur(x.hours) })),
-        el("td", {}, (yMode ? x.prevCall : x.lastCall) ? el("span", { text: fmt.format(new Date(yMode ? x.prevCall : x.lastCall)) }) : el("span", { class: "chip wait", text: "ни разу не звонили" }),
+        el("td", {}, (yMode ? x.prevCall : x.lastCall) ? el("span", { text: fmt.format(new Date(yMode ? x.prevCall : x.lastCall)) }) : el("span", { class: oMode && !x.hasPhone ? "chip" : "chip wait", text: oMode && !x.hasPhone ? "нет телефона" : "ни разу не звонили" }),
           yMode && x.lastCall && Date.parse(x.lastCall) >= today ? el("div", { class: "muted", text: "сегодня уже звонили" }) : null),
         el("td", {}, hintCell(state.hints[x.id], x))));
       list.append(el("h2", { text: "Взят в работу · " + m.name }), el("div", { class: "group" },
         el("div", { class: "group-head" },
-          el("div", {}, el("b", { text: m.name }), el("span", { text: (yMode ? "  вчера не звонили " : "  сегодня не звонили ") + ls.length + " из " + c.phone + " с телефоном · на этапе " + c.all + " · " + grpName(m.group) })),
+          el("div", {}, el("b", { text: m.name }), el("span", { text: oMode ? "  больше суток на этапе " + ls.length + " из " + c.all + " · " + grpName(m.group) : (yMode ? "  вчера не звонили " : "  сегодня не звонили ") + ls.length + " из " + c.phone + " с телефоном · на этапе " + c.all + " · " + grpName(m.group) })),
           close),
         el("div", { class: "tbl-wrap" }, el("table", { class: "hinted" },
-          el("thead", {}, el("tr", {}, ...["Лид", "На этапе с (МСК)", "Без звонка", "Последний звонок", "Подсказка"].map((h) => el("th", { text: h })))),
+          el("thead", {}, el("tr", {}, ...["Лид", "На этапе с (МСК)", oMode ? "На этапе" : "Без звонка", "Последний звонок", "Подсказка"].map((h) => el("th", { text: h })))),
           el("tbody", {}, ...rows)))));
       return;
     }
