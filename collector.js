@@ -17,6 +17,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Lead stages run by automation (warm-up chain, the AI agent writes, the robot calls) — managers don't work them,
 // so they are left out of «Без касаний 24 часа» and its open counts (user's request 09.11.2026):
 // «Прогрев 1/2 неделя», «Робот. попытка 1/2», «Робот. Не дошел до финала», «Робот. Недозвон», «Робот. Отказ»
+// «Прогрев 1 / 2 неделя»: the warm-up chain (the AI agent writes) — left out of the whole dashboard: no touch check,
+// no «Клиент ждёт ответа», no «Задачи» (the user, 11.12.2026; 1207 of 1891 task rows were such leads)
+export const WARMUP_LEAD_STAGES = new Set(["UC_ZLGN0N", "UC_A30NMX"]);
 export const NO_TOUCH_LEAD_STAGES = new Set(["PROCESSED", "1", "UC_ZLGN0N", "UC_A30NMX", "UC_8C77HR", "UC_33AW0X", "UC_5ZV4JA", "UC_ZIU6Y3", "UC_I6EXOS"]);
 
 // «Взят в работу»: the manager took the lead and must keep calling it (user, 09.12.2026)
@@ -359,6 +362,7 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
     const rows = [];
     let counted = 0;
     for (const it of items) {
+      if (spec.entity === "lead" && WARMUP_LEAD_STAGES.has(it[spec.stageField])) continue;
       const managerId = Number(it.ASSIGNED_BY_ID);
       const automated = spec.entity === "lead" && NO_TOUCH_LEAD_STAGES.has(it[spec.stageField]);
       if (!automated) { openByManager[managerId] = (openByManager[managerId] || 0) + 1; counted++; }
