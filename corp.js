@@ -205,8 +205,10 @@ export async function collectCorp(bx, now, { pause = 600 } = {}) {
       for (const d of dealsOf[type].get(String(id)) || []) (contacts.get(d) || contacts.set(d, []).get(d)).push({ at, kind });
     };
     const actCmds = {};
+    // comparison keys must be URL-encoded in batch commands: a raw «>=» drops the condition silently and the 200-row
+    // cap then held only the oldest activities ever (deal 459609 Инвитро: e-mails of 08–12.12 unseen, 15.12.2026)
     for (const [type, list] of Object.entries(owners)) chunks(list, 50).forEach((part, i) => {
-      for (const s of [0, 50, 100, 150]) actCmds[`a${type}_${i}_${s}`] = `crm.activity.list?filter[OWNER_TYPE_ID]=${type}&${ownerQuery(part)}&filter[>=LAST_UPDATED]=${encodeURIComponent(sinceIso)}&select[]=ID&select[]=OWNER_TYPE_ID&select[]=OWNER_ID&select[]=PROVIDER_ID&select[]=CREATED&select[]=LAST_UPDATED&select[]=END_TIME&select[]=COMPLETED&start=${s}`;
+      for (const s of [0, 50, 100, 150]) actCmds[`a${type}_${i}_${s}`] = `crm.activity.list?filter[OWNER_TYPE_ID]=${type}&${ownerQuery(part)}&filter%5B%3E%3DLAST_UPDATED%5D=${encodeURIComponent(sinceIso)}&order%5BID%5D=DESC&select[]=ID&select[]=OWNER_TYPE_ID&select[]=OWNER_ID&select[]=PROVIDER_ID&select[]=CREATED&select[]=LAST_UPDATED&select[]=END_TIME&select[]=COMPLETED&start=${s}`;
     });
     await sleep(pause);
     const actOut = await batches(bx, actCmds, pause);
