@@ -38,17 +38,14 @@ const ddmm = (ms) => new Date(ms + MSK).toISOString().slice(5, 10).split("-").re
 const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many;
 const days = (n) => n + " " + plural(n, "день", "дня", "дней");
 
-// A note that says contact happened (a call or chat from a personal phone, a meeting) — the user's choice 06.11.2026:
-// checked by words, misses accepted. Not the B2C contactNote: «договор» there would match every contract note here.
-const CONTACT_YES = ["созвон", "звонил", "звонила", "позвонил", "поговорил", "разговаривал", "разговор с", "общались", "пообщал",
-  "написал", "написала", "переписк", "переписыва", "встреч", "встрети", "договорились", "обсудил", "обсуди", "на связи",
-  "ответил", "ответила", "ответили", "письм", "почт", "whatsapp", "ватсап", "вотсап",
-  "телеграм", "telegram", "zoom", "зум", "презентац"];
+// A manager note is contact: the team writes a comment right after a meeting or a call, often from a personal phone
+// Bitrix doesn't see (the user 15.12.2026, deal 562425 Гринвей; until then only notes with contact words counted).
+// Not a note that says the client couldn't be reached.
 const CONTACT_NO = ["не отвеча", "не ответил", "не ответила", "не дозвон", "недозвон", "не на связи", "молчит", "не бер", "без ответа",
   "игнор", "сброс", "не выходит на связь", "не прочитал"];
 export function corpContactNote(text) {
   const t = String(text || "").toLowerCase().replace(/ё/g, "е");
-  return CONTACT_YES.some((w) => t.includes(w)) && !CONTACT_NO.some((w) => t.includes(w));
+  return t.trim() !== "" && !CONTACT_NO.some((w) => t.includes(w));
 }
 
 // Some managers keep one pinned comment and add dated lines to it instead of writing new ones (the user 03.12.2026):

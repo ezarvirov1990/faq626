@@ -58,10 +58,12 @@ test("Счет выставлен: no time limit, still task and comment", () =>
   assert.deepEqual(codes(corpRules(deal({ stageId: st.invoice, movedAt: now - 90 * DAY, tasks: [], notes: [] }), now)), ["nocomment", "notask"]);
 });
 
-test("bases: monthly contact — Bitrix contact or a note saying contact happened", () => {
+test("bases: monthly contact — Bitrix contact or any manager note", () => {
   const r = (o) => corpRules(deal({ stageId: st.partners, movedAt: now - 200 * DAY, ...o }), now);
   assert.deepEqual(codes(r({ contacts: [{ at: now - 10 * DAY, kind: "call" }] })), []);
-  assert.deepEqual(codes(r({ contacts: [{ at: now - 40 * DAY, kind: "call" }] })), ["nocontact"]);
+  assert.deepEqual(codes(r({ contacts: [{ at: now - 40 * DAY, kind: "call" }], notes: [{ at: now - 40 * DAY, text: "Обсудили план" }] })), ["nocomment", "nocontact"]);
+  // any fresh note is contact (deal 562425: «Обновление отчета запланировано на 9 декабря»)
+  assert.deepEqual(codes(r({ notes: [{ at: now - 5 * DAY, text: "Обновление отчета запланировано на 9 декабря" }] })), []);
   const viaNote = r({ notes: [{ at: now - 5 * DAY, text: "Созвонились, обсудили план на ноябрь" }] });
   assert.deepEqual(codes(viaNote), []);
   assert.deepEqual(viaNote.lastContact, { at: now - 5 * DAY, kind: "note" });
@@ -69,8 +71,10 @@ test("bases: monthly contact — Bitrix contact or a note saying contact happene
   assert.deepEqual(codes(corpRules(deal({ stageId: st.agents, tasks: [], notes: [] }), now)), ["nocomment", "nocontact", "notask"]);
 });
 
-test("corpContactNote: «договор» alone is not contact", () => {
-  assert.equal(corpContactNote("Отправил договор на подпись юристам"), false);
+test("corpContactNote: any note is contact unless it says the client wasn't reached", () => {
+  assert.equal(corpContactNote("Обновление отчета запланировано на 9 декабря 2026"), true);
+  assert.equal(corpContactNote("Отправил договор на подпись юристам"), true);
+  assert.equal(corpContactNote("  "), false);
   assert.equal(corpContactNote("Созвонились с ЛПР"), true);
   assert.equal(corpContactNote("Встреча в офисе клиента, договорились о пилоте"), true);
   assert.equal(corpContactNote("Звонил — не берет трубку"), false);
