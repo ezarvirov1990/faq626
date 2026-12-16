@@ -64,6 +64,8 @@ export function dayDeadline(shifts, start) {
   return null;
 }
 
+export const isEarlyJunk = (l, end) => l.STATUS_ID === "JUNK" && Date.parse(l.MOVED_TIME) <= (end ?? Infinity);
+
 // Calls that count as separate attempts: each at least `gap` after the previous counted one
 export function spacedCalls(times, gap = CALL_GAP_MS) {
   const out = [];
@@ -95,7 +97,7 @@ export function leadNorm({ entry, hasPhone, calls = [], human = [], client = [],
 // A result that can't change any more: the client answered, the norm is done, or the window is over
 export const isFinal = (r) => r.state !== "open";
 // a kept result judged by an older norm / older counting is recounted
-export const RULES_V = 3; // 2: SMS and e-mails count as messages; 3: deadline 21:00 MSK
+export const RULES_V = 4; // 2: SMS and e-mails count as messages; 3: deadline 21:00 MSK; 4: early JUNK skipped
 const sameNeed = (r) => { const n = r.hasPhone ? NEED.phone : NEED.none; return r.v === RULES_V && !!r.need && r.need.calls === n.calls && r.need.msgs === n.msgs; };
 
 // Bitrix: first moves to «Взят в работу» since `since` → leads → calls and chats → leadNorm per lead.
@@ -180,6 +182,10 @@ export async function collectReglament(bx, { now = Date.now(), since, managers, 
     // MOVED_TIME = the exact move; DATE_CLOSED is a bare date (00:00 MSK) — before the move, so a conversion was never seen (lead 690288)
     const contactAt = CONTACT_STATUS.has(l.STATUS_ID) ? Date.parse(l.MOVED_TIME || l.DATE_CLOSED) || null : null;
     const r = leadNorm({ entry, hasPhone: l.HAS_PHONE === "Y", calls, human, client, contactAt, shifts: shiftsFrom(s, entry, now, workedDays(owner)), now });
+    // closed as «Не прошёл BANT» before the deadline = the manager judged it not a lead (user, 16.12.2026, lead 688858:
+    // a returning client's message opened a new lead, closed 28 s after the move) — not checked. «Недозвон» isn't
+    // exempt: closing on day one must not dodge the calls.
+    if (isEarlyJunk(l, r.end)) continue;
     results.push({
       v: RULES_V, id: Number(l.ID), managerId: owner, hasPhone: l.HAS_PHONE === "Y", entry: new Date(entry).toISOString(),
       state: r.state, need: r.need, got: r.got,

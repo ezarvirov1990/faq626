@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { leadNorm, windowEnd, dayDeadline, spacedCalls, shiftsFrom, DEFAULT_SCHEDULE } from "./reglament.js";
+import { leadNorm, windowEnd, dayDeadline, isEarlyJunk, spacedCalls, shiftsFrom, DEFAULT_SCHEDULE } from "./reglament.js";
 
 const H = 3600e3, M = 60e3;
 const msk = (s) => Date.parse(s + "+03:00");
@@ -28,6 +28,13 @@ test("deadline: 21:00 MSK of the first shift not over at the move", () => {
   assert.equal(due(nsk, "2026-12-09T16:00:00"), msk("2026-12-10T21:00:00"));
   const late = { tz: 3, from: 10, to: 22, weekdays: true }; // a shift past 21:00
   assert.equal(due(late, "2026-12-09T21:30:00"), msk("2026-12-10T21:00:00"));
+});
+
+test("JUNK before the deadline is not checked; «Недозвон» is", () => {
+  const end = msk("2026-12-10T21:00:00");
+  assert.equal(isEarlyJunk({ STATUS_ID: "JUNK", MOVED_TIME: "2026-12-10T14:53:37+03:00" }, end), true);
+  assert.equal(isEarlyJunk({ STATUS_ID: "JUNK", MOVED_TIME: "2026-12-11T10:00:00+03:00" }, end), false);
+  assert.equal(isEarlyJunk({ STATUS_ID: "4", MOVED_TIME: "2026-12-10T14:53:37+03:00" }, end), false);
 });
 
 test("window 2/2: only worked days count; the future is assumed worked", () => {
