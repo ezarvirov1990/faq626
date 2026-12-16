@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { leadNorm, windowEnd, spacedCalls, shiftsFrom, DEFAULT_SCHEDULE } from "./reglament.js";
+import { leadNorm, windowEnd, dayDeadline, spacedCalls, shiftsFrom, DEFAULT_SCHEDULE } from "./reglament.js";
 
 const H = 3600e3, M = 60e3;
 const msk = (s) => Date.parse(s + "+03:00");
@@ -14,6 +14,20 @@ test("window: 8 working hours, a late lead carries over to the next shift (and p
   assert.equal(windowEnd(shiftsFrom(S, msk("2026-12-11T18:00:00"), now), msk("2026-12-11T18:00:00")), msk("2026-12-14T17:00:00"));
   // taken at night → starts with the shift
   assert.equal(windowEnd(shiftsFrom(S, msk("2026-12-09T23:00:00"), now), msk("2026-12-09T23:00:00")), msk("2026-12-10T18:00:00"));
+});
+
+test("deadline: 21:00 MSK of the first shift not over at the move", () => {
+  const now = msk("2026-12-20T12:00:00");
+  const due = (s, t, w) => dayDeadline(shiftsFrom(s, msk(t), now, w), msk(t));
+  assert.equal(due(S, "2026-12-09T10:30:00"), msk("2026-12-09T21:00:00"));
+  assert.equal(due(S, "2026-12-09T19:30:00"), msk("2026-12-10T21:00:00")); // after the shift → next day
+  assert.equal(due(S, "2026-12-11T19:30:00"), msk("2026-12-14T21:00:00")); // Friday evening → Monday
+  assert.equal(due(S, "2026-12-09T03:00:00"), msk("2026-12-09T21:00:00")); // night → the same day
+  const nsk = { tz: 7, from: 10, to: 19, weekdays: true }; // 06–15 MSK
+  assert.equal(due(nsk, "2026-12-09T14:00:00"), msk("2026-12-09T21:00:00"));
+  assert.equal(due(nsk, "2026-12-09T16:00:00"), msk("2026-12-10T21:00:00"));
+  const late = { tz: 3, from: 10, to: 22, weekdays: true }; // a shift past 21:00
+  assert.equal(due(late, "2026-12-09T21:30:00"), msk("2026-12-10T21:00:00"));
 });
 
 test("window 2/2: only worked days count; the future is assumed worked", () => {
@@ -43,7 +57,7 @@ test("leadNorm: phone — 2 spaced calls + 2 messages", () => {
   const burst = leadNorm({ entry, hasPhone: true, calls: [0, 1, 2].map((i) => ({ at: entry + i * M, talk: 0 })), human: [entry, entry + H], shifts, now });
   assert.equal(burst.got.calls, 1);
   // after the window doesn't count
-  const late = leadNorm({ entry, hasPhone: true, calls: [...calls.slice(0, 1), { at: entry + 9 * H, talk: 0 }], human: [entry, entry + H], shifts, now });
+  const late = leadNorm({ entry, hasPhone: true, calls: [...calls.slice(0, 1), { at: entry + 12 * H, talk: 0 }], human: [entry, entry + H], shifts, now });
   assert.equal(late.state, "miss");
   // the call that moved the lead (seconds before) counts
   const before = leadNorm({ entry, hasPhone: true, calls: [{ at: entry - 30e3, talk: 0 }, ...calls.slice(1)], human: [entry, entry + H], shifts, now });
@@ -61,6 +75,6 @@ test("leadNorm: no phone — 2 messages; contact waives; open while the window r
   // a client message before the move is not a reply
   assert.equal(leadNorm({ entry, hasPhone: false, client: [entry - H], shifts, now }).state, "miss");
   const open = leadNorm({ entry, hasPhone: true, calls: [{ at: entry, talk: 0 }], shifts, now: entry + 2 * H });
-  assert.deepEqual([open.state, open.end], ["open", msk("2026-12-09T18:00:00")]);
+  assert.deepEqual([open.state, open.end], ["open", msk("2026-12-09T21:00:00")]);
   assert.ok(DEFAULT_SCHEDULE.weekdays);
 });

@@ -50,6 +50,20 @@ export function windowEnd(shifts, start, len = WINDOW_MS) {
   return null;
 }
 
+// Deadline since 16.12.2026 (user: «по всем считать до 21:00», lead 690226): 21:00 MSK of the day of the owner's
+// first shift that hasn't ended at the move — a lead taken after the shift (or at night, or on a day off) is due
+// by 21:00 MSK of the next working day. (Until then: the first 8 working hours, `windowEnd`.)
+export const DUE_HOUR_MSK = 21;
+export function dayDeadline(shifts, start) {
+  for (const [s, e] of shifts) {
+    if (e <= start) continue;
+    const day = new Date(s + 3 * H).toISOString().slice(0, 10);
+    const due = Date.parse(`${day}T${String(DUE_HOUR_MSK).padStart(2, "0")}:00:00+03:00`);
+    if (due > start) return due;
+  }
+  return null;
+}
+
 // Calls that count as separate attempts: each at least `gap` after the previous counted one
 export function spacedCalls(times, gap = CALL_GAP_MS) {
   const out = [];
@@ -60,7 +74,7 @@ export function spacedCalls(times, gap = CALL_GAP_MS) {
 // Pure: one lead → { state: ok | miss | contact | open, need, got, end, contact }
 // calls: [{ at, talk }] outgoing; human / client: chat message times; contactAt: conversion / «Клиент ответил»
 export function leadNorm({ entry, hasPhone, calls = [], human = [], client = [], contactAt = null, shifts, now }) {
-  const end = windowEnd(shifts, entry);
+  const end = dayDeadline(shifts, entry);
   const until = Math.min(end ?? Infinity, now);
   const from = entry - EARLY_MS;
   const inWin = (t) => t >= from && t <= until;
@@ -81,7 +95,7 @@ export function leadNorm({ entry, hasPhone, calls = [], human = [], client = [],
 // A result that can't change any more: the client answered, the norm is done, or the window is over
 export const isFinal = (r) => r.state !== "open";
 // a kept result judged by an older norm / older counting is recounted
-export const RULES_V = 2; // 2: SMS and e-mails count as messages
+export const RULES_V = 3; // 2: SMS and e-mails count as messages; 3: deadline 21:00 MSK
 const sameNeed = (r) => { const n = r.hasPhone ? NEED.phone : NEED.none; return r.v === RULES_V && !!r.need && r.need.calls === n.calls && r.need.msgs === n.msgs; };
 
 // Bitrix: first moves to «Взят в работу» since `since` → leads → calls and chats → leadNorm per lead.
