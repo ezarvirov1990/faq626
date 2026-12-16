@@ -1,7 +1,8 @@
 // «Лиды» → «Регламент» (user's rules 10.12.2026): a NEW lead taken to «Взят в работу» needs, within the owner's
 // first 8 working hours after the move (window A — a lead taken late in the shift carries over to the next shift),
 // with a phone: 2 outgoing calls at least 30 min apart + 2 chat messages; without a phone: 2 chat messages
-// (3 + 2 / 3 until 16.12.2026 — the user lowered it).
+// (3 + 2 / 3 until 16.12.2026 — the user lowered it). Messages = chat messages + outgoing SMS and e-mails from the
+// lead card (user, 16.12.2026, lead 690266).
 // A client's contact waives the norm (chat message, connected call, conversion, «Клиент ответил»).
 // Duplicates and spam aren't checked. Taking the lead within 15 min is checked elsewhere (alerts) — not here.
 
@@ -16,6 +17,7 @@ export const IN_WORK = "IN_PROCESS";
 export const WINDOW_MS = 8 * H;
 export const CALL_GAP_MS = 30 * 60e3;
 export const NEED = { phone: { calls: 2, msgs: 2 }, none: { calls: 0, msgs: 2 } };
+export const MSG_PROVIDERS = new Set(["CRM_SMS", "CRM_EMAIL"]); // outgoing SMS / e-mail activities = messages
 export const TALK_S = 15; // a call this long is a conversation
 export const EARLY_MS = 5 * 60e3; // the call that moved the lead to the stage comes seconds before the move
 export const NEW_LEAD_MS = 3 * DAY; // «new»: created at most this long before the move
@@ -78,8 +80,9 @@ export function leadNorm({ entry, hasPhone, calls = [], human = [], client = [],
 
 // A result that can't change any more: the client answered, the norm is done, or the window is over
 export const isFinal = (r) => r.state !== "open";
-// a kept result judged by an older norm is recounted
-const sameNeed = (r) => { const n = r.hasPhone ? NEED.phone : NEED.none; return !!r.need && r.need.calls === n.calls && r.need.msgs === n.msgs; };
+// a kept result judged by an older norm / older counting is recounted
+export const RULES_V = 2; // 2: SMS and e-mails count as messages
+const sameNeed = (r) => { const n = r.hasPhone ? NEED.phone : NEED.none; return r.v === RULES_V && !!r.need && r.need.calls === n.calls && r.need.msgs === n.msgs; };
 
 // Bitrix: first moves to «Взят в работу» since `since` → leads → calls and chats → leadNorm per lead.
 // prev: { leads: [...] } from the last run — final results are kept, not fetched again.
@@ -112,8 +115,8 @@ export async function collectReglament(bx, { now = Date.now(), since, managers, 
   // calls and chats of every lead in one batch run
   const cmds = {};
   for (const l of todo) {
-    cmds["c" + l.ID] = `crm.activity.list?filter[OWNER_TYPE_ID]=1&filter[OWNER_ID]=${l.ID}&filter[TYPE_ID]=2&filter[DIRECTION]=2` +
-      `&select[]=ID&select[]=START_TIME&select[]=END_TIME&select[]=CREATED`;
+    cmds["c" + l.ID] = `crm.activity.list?filter[OWNER_TYPE_ID]=1&filter[OWNER_ID]=${l.ID}&filter[DIRECTION]=2` +
+      `&select[]=ID&select[]=TYPE_ID&select[]=PROVIDER_ID&select[]=START_TIME&select[]=END_TIME&select[]=CREATED`;
     cmds["h" + l.ID] = `imopenlines.crm.chat.get?CRM_ENTITY_TYPE=LEAD&CRM_ENTITY=${l.ID}&ACTIVE_ONLY=N`;
   }
   const { out, errors } = await bx.batch(cmds);
@@ -149,7 +152,8 @@ export async function collectReglament(bx, { now = Date.now(), since, managers, 
   for (const l of todo) {
     const owner = Number(l.ASSIGNED_BY_ID), s = schedules[owner] || DEFAULT_SCHEDULE;
     const entry = firstMove.get(String(l.ID));
-    const calls = (out["c" + l.ID] || []).map((a) => {
+    const acts = out["c" + l.ID] || [];
+    const calls = acts.filter((a) => String(a.TYPE_ID) === "2").map((a) => {
       const at = Date.parse(a.START_TIME || a.CREATED), end = Date.parse(a.END_TIME);
       return { at, talk: Number.isFinite(end) ? (end - at) / 1000 : 0 };
     }).filter((c) => Number.isFinite(c.at));
@@ -158,10 +162,11 @@ export async function collectReglament(bx, { now = Date.now(), since, managers, 
       const sg = c && signals.get(String(c.CHAT_ID));
       if (sg) { human.push(...sg.human); client.push(...sg.client); }
     }
+    for (const a of acts) if (MSG_PROVIDERS.has(a.PROVIDER_ID)) { const t = Date.parse(a.CREATED || a.START_TIME); if (Number.isFinite(t)) human.push(t); }
     const contactAt = CONTACT_STATUS.has(l.STATUS_ID) ? Date.parse(l.STATUS_ID === "CONVERTED" ? l.DATE_CLOSED : l.MOVED_TIME) || null : null;
     const r = leadNorm({ entry, hasPhone: l.HAS_PHONE === "Y", calls, human, client, contactAt, shifts: shiftsFrom(s, entry, now, workedDays(owner)), now });
     results.push({
-      id: Number(l.ID), managerId: owner, hasPhone: l.HAS_PHONE === "Y", entry: new Date(entry).toISOString(),
+      v: RULES_V, id: Number(l.ID), managerId: owner, hasPhone: l.HAS_PHONE === "Y", entry: new Date(entry).toISOString(),
       state: r.state, need: r.need, got: r.got,
       calls: r.calls.map((t) => new Date(t).toISOString()), msgs: r.msgs.map((t) => new Date(t).toISOString()),
       end: r.end ? new Date(r.end).toISOString() : null, contact: r.contact ? new Date(r.contact).toISOString() : null,
