@@ -31,29 +31,29 @@ test("calls count only 30+ min apart", () => {
   assert.equal(spacedCalls([t, t + 2 * M, t + 31 * M, t + 40 * M, t + 70 * M]).length, 3);
 });
 
-test("leadNorm: phone — 3 spaced calls + 2 messages", () => {
+test("leadNorm: phone — 2 spaced calls + 2 messages", () => {
   const entry = msk("2026-12-09T10:00:00"), now = msk("2026-12-10T12:00:00");
   const shifts = shiftsFrom(S, entry, now);
   const calls = [0, 1, 2].map((i) => ({ at: entry + i * H, talk: 0 }));
   const ok = leadNorm({ entry, hasPhone: true, calls, human: [entry + 5 * M, entry + 3 * H], shifts, now });
   assert.equal(ok.state, "ok");
-  const miss = leadNorm({ entry, hasPhone: true, calls: calls.slice(0, 2), human: [entry + 5 * M, entry + 3 * H], shifts, now });
-  assert.deepEqual([miss.state, miss.got], ["miss", { calls: 2, msgs: 2 }]);
+  const miss = leadNorm({ entry, hasPhone: true, calls: calls.slice(0, 1), human: [entry + 5 * M, entry + 3 * H], shifts, now });
+  assert.deepEqual([miss.state, miss.got], ["miss", { calls: 1, msgs: 2 }]);
   // three calls in a row = one attempt
   const burst = leadNorm({ entry, hasPhone: true, calls: [0, 1, 2].map((i) => ({ at: entry + i * M, talk: 0 })), human: [entry, entry + H], shifts, now });
   assert.equal(burst.got.calls, 1);
   // after the window doesn't count
-  const late = leadNorm({ entry, hasPhone: true, calls: [...calls.slice(0, 2), { at: entry + 9 * H, talk: 0 }], human: [entry, entry + H], shifts, now });
+  const late = leadNorm({ entry, hasPhone: true, calls: [...calls.slice(0, 1), { at: entry + 9 * H, talk: 0 }], human: [entry, entry + H], shifts, now });
   assert.equal(late.state, "miss");
   // the call that moved the lead (seconds before) counts
   const before = leadNorm({ entry, hasPhone: true, calls: [{ at: entry - 30e3, talk: 0 }, ...calls.slice(1)], human: [entry, entry + H], shifts, now });
   assert.equal(before.got.calls, 3);
 });
 
-test("leadNorm: no phone — 3 messages; contact waives; open while the window runs", () => {
+test("leadNorm: no phone — 2 messages; contact waives; open while the window runs", () => {
   const entry = msk("2026-12-09T10:00:00"), now = msk("2026-12-10T12:00:00");
   const shifts = shiftsFrom(S, entry, now);
-  assert.equal(leadNorm({ entry, hasPhone: false, human: [entry, entry + M, entry + 2 * M], shifts, now }).state, "ok");
+  assert.equal(leadNorm({ entry, hasPhone: false, human: [entry, entry + M], shifts, now }).state, "ok");
   assert.equal(leadNorm({ entry, hasPhone: false, human: [entry], shifts, now }).state, "miss");
   assert.equal(leadNorm({ entry, hasPhone: false, human: [entry], client: [entry + H], shifts, now }).state, "contact");
   assert.equal(leadNorm({ entry, hasPhone: true, calls: [{ at: entry + H, talk: 120 }], shifts, now }).state, "contact");

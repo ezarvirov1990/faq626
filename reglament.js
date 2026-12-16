@@ -1,6 +1,7 @@
 // «Лиды» → «Регламент» (user's rules 10.12.2026): a NEW lead taken to «Взят в работу» needs, within the owner's
 // first 8 working hours after the move (window A — a lead taken late in the shift carries over to the next shift),
-// with a phone: 3 outgoing calls at least 30 min apart + 2 chat messages; without a phone: 3 chat messages.
+// with a phone: 2 outgoing calls at least 30 min apart + 2 chat messages; without a phone: 2 chat messages
+// (3 + 2 / 3 until 16.12.2026 — the user lowered it).
 // A client's contact waives the norm (chat message, connected call, conversion, «Клиент ответил»).
 // Duplicates and spam aren't checked. Taking the lead within 15 min is checked elsewhere (alerts) — not here.
 
@@ -14,7 +15,7 @@ const DAY = 24 * H;
 export const IN_WORK = "IN_PROCESS";
 export const WINDOW_MS = 8 * H;
 export const CALL_GAP_MS = 30 * 60e3;
-export const NEED = { phone: { calls: 3, msgs: 2 }, none: { calls: 0, msgs: 3 } };
+export const NEED = { phone: { calls: 2, msgs: 2 }, none: { calls: 0, msgs: 2 } };
 export const TALK_S = 15; // a call this long is a conversation
 export const EARLY_MS = 5 * 60e3; // the call that moved the lead to the stage comes seconds before the move
 export const NEW_LEAD_MS = 3 * DAY; // «new»: created at most this long before the move
@@ -77,13 +78,15 @@ export function leadNorm({ entry, hasPhone, calls = [], human = [], client = [],
 
 // A result that can't change any more: the client answered, the norm is done, or the window is over
 export const isFinal = (r) => r.state !== "open";
+// a kept result judged by an older norm is recounted
+const sameNeed = (r) => { const n = r.hasPhone ? NEED.phone : NEED.none; return !!r.need && r.need.calls === n.calls && r.need.msgs === n.msgs; };
 
 // Bitrix: first moves to «Взят в работу» since `since` → leads → calls and chats → leadNorm per lead.
 // prev: { leads: [...] } from the last run — final results are kept, not fetched again.
 // workedDays(id) → Set of the owner's local days with a shift (2/2).
 export async function collectReglament(bx, { now = Date.now(), since, managers, schedules, workedDays = () => new Set(), prev = null, log = () => {} }) {
   const ids = new Set(managers.map((m) => m.id));
-  const kept = new Map((prev ? prev.leads : []).filter((r) => isFinal(r) && Date.parse(r.entry) >= since).map((r) => [String(r.id), r]));
+  const kept = new Map((prev ? prev.leads : []).filter((r) => isFinal(r) && sameNeed(r) && Date.parse(r.entry) >= since).map((r) => [String(r.id), r]));
 
   // first move per lead; a lead moved before `since` (looked back NEW_LEAD_MS) is not new here
   const moves = await stageMoves(bx, { STATUS_ID: IN_WORK, ">=CREATED_TIME": new Date(since - NEW_LEAD_MS).toISOString() });
