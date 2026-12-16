@@ -163,7 +163,8 @@ export async function collectReglament(bx, { now = Date.now(), since, managers, 
       if (sg) { human.push(...sg.human); client.push(...sg.client); }
     }
     for (const a of acts) if (MSG_PROVIDERS.has(a.PROVIDER_ID)) { const t = Date.parse(a.CREATED || a.START_TIME); if (Number.isFinite(t)) human.push(t); }
-    const contactAt = CONTACT_STATUS.has(l.STATUS_ID) ? Date.parse(l.STATUS_ID === "CONVERTED" ? l.DATE_CLOSED : l.MOVED_TIME) || null : null;
+    // MOVED_TIME = the exact move; DATE_CLOSED is a bare date (00:00 MSK) — before the move, so a conversion was never seen (lead 690288)
+    const contactAt = CONTACT_STATUS.has(l.STATUS_ID) ? Date.parse(l.MOVED_TIME || l.DATE_CLOSED) || null : null;
     const r = leadNorm({ entry, hasPhone: l.HAS_PHONE === "Y", calls, human, client, contactAt, shifts: shiftsFrom(s, entry, now, workedDays(owner)), now });
     results.push({
       v: RULES_V, id: Number(l.ID), managerId: owner, hasPhone: l.HAS_PHONE === "Y", entry: new Date(entry).toISOString(),
