@@ -105,7 +105,7 @@ const sameNeed = (r) => { const n = r.hasPhone ? NEED.phone : NEED.none; return 
 // workedDays(id) → Set of the owner's local days with a shift (2/2).
 export async function collectReglament(bx, { now = Date.now(), since, managers, schedules, workedDays = () => new Set(), prev = null, log = () => {} }) {
   const ids = new Set(managers.map((m) => m.id));
-  const kept = new Map((prev ? prev.leads : []).filter((r) => isFinal(r) && sameNeed(r) && Date.parse(r.entry) >= since).map((r) => [String(r.id), r]));
+  const kept = new Map((prev ? prev.leads : []).filter((r) => isFinal(r) && sameNeed(r) && ids.has(Number(r.managerId)) && Date.parse(r.entry) >= since).map((r) => [String(r.id), r]));
 
   // first move per lead; a lead moved before `since` (looked back NEW_LEAD_MS) is not new here
   const moves = await stageMoves(bx, { STATUS_ID: IN_WORK, ">=CREATED_TIME": new Date(since - NEW_LEAD_MS).toISOString() });
