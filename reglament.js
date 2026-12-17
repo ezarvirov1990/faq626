@@ -50,16 +50,18 @@ export function windowEnd(shifts, start, len = WINDOW_MS) {
   return null;
 }
 
-// Deadline since 16.12.2026 (user: «по всем считать до 21:00», lead 690226): 21:00 MSK of the day of the owner's
-// first shift that hasn't ended at the move — a lead taken after the shift (or at night, or on a day off) is due
-// by 21:00 MSK of the next working day. (Until then: the first 8 working hours, `windowEnd`.)
-export const DUE_HOUR_MSK = 21;
+// Deadline (user, 17.12.2026, lead 691616 taken at 20:51): 20:00 MSK — managers don't call clients later — of the
+// first owner's shift day that still leaves at least 2 hours of shift time before 20:00 after the move (enough for two
+// call attempts); otherwise the next working day. 2/2 9–21 → taken before 18:00, 5/2 10–19 → before 17:00,
+// НСК (06–15 MSK) → before 13:00. History: 8 working hours (`windowEnd`) until 16.12, 21:00 of the day on 16.12.
+export const DUE_HOUR_MSK = 20;
+export const MIN_LEFT_MS = 2 * H;
 export function dayDeadline(shifts, start) {
   for (const [s, e] of shifts) {
     if (e <= start) continue;
     const day = new Date(s + 3 * H).toISOString().slice(0, 10);
     const due = Date.parse(`${day}T${String(DUE_HOUR_MSK).padStart(2, "0")}:00:00+03:00`);
-    if (due > start) return due;
+    if (Math.min(e, due) - Math.max(s, start) >= MIN_LEFT_MS) return due;
   }
   return null;
 }
@@ -97,7 +99,7 @@ export function leadNorm({ entry, hasPhone, calls = [], human = [], client = [],
 // A result that can't change any more: the client answered, the norm is done, or the window is over
 export const isFinal = (r) => r.state !== "open";
 // a kept result judged by an older norm / older counting is recounted
-export const RULES_V = 4; // 2: SMS and e-mails count as messages; 3: deadline 21:00 MSK; 4: early JUNK skipped
+export const RULES_V = 5; // 2: SMS and e-mails count as messages; 3: deadline 21:00 MSK; 4: early JUNK skipped; 5: 20:00 + 2 h
 const sameNeed = (r) => { const n = r.hasPhone ? NEED.phone : NEED.none; return r.v === RULES_V && !!r.need && r.need.calls === n.calls && r.need.msgs === n.msgs; };
 
 // Bitrix: first moves to «Взят в работу» since `since` → leads → calls and chats → leadNorm per lead.
