@@ -51,6 +51,8 @@ export function loadConfig(env) {
     // Home group of people listed in several DEPARTMENTS (otherwise the first one wins):
     // Самусевич heads both МСК and НСК but works from НСК (21.10.2026)
     homeDepartment: Object.fromEntries((env.HOME_DEPARTMENT ?? "77:198").split(",").map((s) => s.split(":").map((x) => Number(x.trim()))).filter(([u, d]) => u && d)),
+    // People of DEPARTMENTS left out of the whole dashboard: the head Самусевич (user, 17.12.2026 — «она руководитель»)
+    excludeManagers: (env.EXCLUDE_MANAGERS ?? "77").split(",").map((s) => Number(s.trim())).filter(Boolean),
     thresholdHours: Number(env.THRESHOLD_HOURS || 24), // 48 h until 10.11.2026 (user: «сократим до 24 часов»)
     dealPipelines: parseDealPipelines(env),
     // Чьи переносы сроков задач не показываем (руководитель)
@@ -208,7 +210,8 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
 
   // Менеджеры выбранных групп
   const managers = new Map();
-  for (const dep of departments) for (const m of await deptMembers(dep)) if (!managers.has(m.id)) managers.set(m.id, m);
+  const skip = new Set(config.excludeManagers || []);
+  for (const dep of departments) for (const m of await deptMembers(dep)) if (!managers.has(m.id) && !skip.has(m.id)) managers.set(m.id, m);
   for (const [id, dep] of Object.entries(config.homeDepartment || {})) {
     const home = managers.has(Number(id)) && departments.includes(dep) && (await deptMembers(dep)).find((m) => m.id === Number(id));
     if (home) managers.set(home.id, home);
