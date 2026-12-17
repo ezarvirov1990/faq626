@@ -99,7 +99,7 @@ export function leadNorm({ entry, hasPhone, calls = [], human = [], client = [],
 // A result that can't change any more: the client answered, the norm is done, or the window is over
 export const isFinal = (r) => r.state !== "open";
 // a kept result judged by an older norm / older counting is recounted
-export const RULES_V = 5; // 2: SMS and e-mails count as messages; 3: deadline 21:00 MSK; 4: early JUNK skipped; 5: 20:00 + 2 h
+export const RULES_V = 6; // 2: SMS and e-mails count as messages; 3: deadline 21:00 MSK; 4: early JUNK skipped; 5: 20:00 + 2 h; 6: quoted client replies are the client's
 const sameNeed = (r) => { const n = r.hasPhone ? NEED.phone : NEED.none; return r.v === RULES_V && !!r.need && r.need.calls === n.calls && r.need.msgs === n.msgs; };
 
 // Bitrix: first moves to «Взят в работу» since `since` → leads → calls and chats → leadNorm per lead.

@@ -332,6 +332,8 @@ function failureAttempt(text) {
 
 // One chat → when a manager tried (human message, phone echo, our mass send, failure copy) and when the client wrote.
 // Robot follow-ups, Suvvy and Wazzup notes are neither.
+const QUOTE = /^\s*>>/;
+
 export function chatSignals(dialog, index, mass) {
   const isClient = new Map((dialog.users || []).map((u) => [String(u.id), Boolean(u.connector)]));
   const human = [], client = [];
@@ -345,6 +347,9 @@ export function chatSignals(dialog, index, mass) {
       if (isClient.get(String(x.author_id)) && failureAttempt(text)) human.push(at);
       continue;
     }
+    // «>>…» = the client replied quoting our message (Wazzup prefixes the quote): a client reply, not our send —
+    // the quoted mass template made it look like ours (lead 691598, 17.12.2026)
+    if (isClient.get(String(x.author_id)) && QUOTE.test(text)) { client.push(at); continue; }
     if (messageAuthor(x, isClient, index)) { human.push(at); continue; }
     if (!isClient.get(String(x.author_id)) || OUTGOING.test(text)) continue;
     if (!mass.has(normText(text))) { client.push(at); continue; }

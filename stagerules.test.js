@@ -201,6 +201,14 @@ test("a client text that Wazzup posted in 3+ chats is a manager attempt only in 
   assert.deepEqual(s.client, []);
 });
 
+test("a client's reply quoting our mass template («>>…») is the client's, not our send", () => {
+  const T = "Здравствуйте! 👋 Вы заполнили анкету по подбору генетического теста на нашем сайте MyGenetics, верно?";
+  const chats = [1, 2, 3].map(() => dlg([m(1, 900, ">>" + T, "10:00:00")]));
+  const s = chatSignals(chats[0], index, massTexts(chats));
+  assert.deepEqual(s.human, []);
+  assert.deepEqual(s.client, [Date.parse("2026-10-28T10:00:00+03:00")]);
+});
+
 test("a single-chat client message is a reply even when it holds a service word", () => {
   const d = dlg([m(1, 900, "Какой набор лучше выбрать?", "10:00:00")]);
   assert.deepEqual(chatSignals(d, index, massTexts([d])).client, [Date.parse("2026-10-28T10:00:00+03:00")]);
