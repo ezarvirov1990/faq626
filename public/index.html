@@ -116,7 +116,9 @@ h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em
 /* «План на день»: numbered steps on manager cards and in the manager's checklist */
 .pstep { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; font-size: 12px; color: var(--muted); align-items: baseline; }
 .pstep i { font: 500 11px var(--mono); font-style: normal; color: var(--muted); }
-.pstep b { font: 600 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--crit); }
+.pstep b { font: 600 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.pstep.urg b { color: var(--crit); }
+.pstep b small { font-weight: 500; color: var(--crit); }
 .pstep.done b { color: var(--ok); font-weight: 500; }
 .pstep.week b { color: var(--ink); font-weight: 500; }
 .psep { border-top: 1px dashed var(--line); margin: 2px 0; }
@@ -125,7 +127,22 @@ h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em
 .plan-row > i { font: 600 14px var(--mono); font-style: normal; color: var(--muted); }
 .plan-row .what { font-weight: 600; }
 .plan-row .how { grid-column: 2; color: var(--muted); font-size: 13px; }
-.plan-row .num { font: 600 18px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--crit); text-align: right; }
+.plan-row .num { font: 600 18px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); text-align: right; }
+.plan-row .num.urg { color: var(--crit); }
+.plan-row .num small { font: 500 12px var(--mono); color: var(--crit); }
+.plan-step { border-bottom: 1px solid var(--line); }
+.plan-step .plan-row { border-bottom: 0; }
+.plan-items { padding: 0 16px 12px 58px; display: grid; gap: 2px; }
+.pi { display: grid; grid-template-columns: 120px 1fr; gap: 12px; font-size: 13px; padding: 3px 0; align-items: baseline; }
+.pi a { font: 500 12px var(--mono); }
+.pi-note { color: var(--muted); }
+.pi.urg .pi-note { color: var(--crit); }
+.pi.urg a::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--crit); margin: 0 6px 1px -12px; }
+.pi-part { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 6px 0 2px; }
+.pi.more { grid-template-columns: 1fr; padding-top: 6px; }
+.stats.me-urg .stat:nth-child(2) b { color: var(--crit); }
+.me-pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
+.me-links { font-size: 13px; color: var(--muted); margin-top: 14px; }
 .plan-row.done .num { color: var(--ok); }
 .plan-row.week .num { color: var(--ink); }
 .plan-row.done .what { color: var(--muted); font-weight: 500; }
@@ -423,11 +440,11 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { ruleStage: null, week: "cur", convOpen: false, bucket: "today", showAll: false, snap: null, hints: {}, undeliv: null, status: null, loadError: null, view: "leads", grp: "", pipe: 27, lmode: "silent", nperiod: "week", dmode: "rules", onlyWait: false, manager: null, activity: null, feedLimit: 200, feedDay: null, pastFeed: {} };
+  const state = { ruleStage: null, week: "cur", convOpen: false, bucket: "today", showAll: false, snap: null, hints: {}, undeliv: null, status: null, loadError: null, view: "leads", grp: "", pipe: 27, lmode: "silent", nperiod: "week", dmode: "rules", onlyWait: false, manager: null, activity: null, feedLimit: 200, feedDay: null, pastFeed: {}, me: null, planOpen: null };
   try {
     const s = JSON.parse(localStorage.getItem("ldash") || "{}");
     // «Сделки» open on «В2С Продажа» unless another pipeline was picked
-    state.view = s.view || "leads"; state.grp = s.grp || ""; state.pipe = Number(s.pipe) || 27; state.lmode = ["wait", "undeliv", "inwork", "inworky", "inworko", "norm"].includes(s.lmode) ? s.lmode : "silent"; state.onlyWait = !!s.onlyWait; state.nperiod = ["today", "yday", "week"].includes(s.nperiod) ? s.nperiod : "week";
+    state.view = s.view || "leads"; state.grp = s.grp || ""; state.pipe = Number(s.pipe) || 27; state.lmode = ["wait", "undeliv", "inwork", "inworky", "inworko", "norm"].includes(s.lmode) ? s.lmode : "silent"; state.onlyWait = !!s.onlyWait; state.nperiod = ["today", "yday", "week", "due"].includes(s.nperiod) ? s.nperiod : "week";
     // «Сделки» keep their own mode; «Работа с воронкой» unless another one was picked
     if (["silent", "undeliv", "rules"].includes(s.dmode)) state.dmode = s.dmode;
     if (["today", "close", "move", "fill"].includes(s.bucket)) state.bucket = s.bucket;
@@ -444,7 +461,13 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
   // …/#rules — «Сделки» in the «Работа с воронкой» mode; …/#rules/<managerId> — straight to that manager's «На сегодня» list
   const rulesLink = /^#rules(?:\/(\d+))?$/.exec(location.hash);
   if (rulesLink) { state.view = "deals"; state.dmode = "rules"; state.pipe = 27; state.grp = ""; if (rulesLink[1]) { state.manager = Number(rulesLink[1]); state.bucket = "today"; } }
-  function save() { try { localStorage.setItem("ldash", JSON.stringify({ view: state.view, grp: state.grp, pipe: state.pipe, lmode: state.lmode, dmode: state.dmode, onlyWait: state.onlyWait, nperiod: state.nperiod, bucket: state.bucket })); } catch (e) {} }
+  // «Мой день»: the manager picked once in this browser; …/#me/<id> picks by link, a saved pick opens the page on it
+  try { state.me = Number(localStorage.getItem("ldash-me")) || null; } catch (e) {}
+  const meLink = /^#me(?:\/(\d+))?$/.exec(location.hash);
+  if (meLink) { state.view = "me"; if (meLink[1]) { state.me = Number(meLink[1]); try { localStorage.setItem("ldash-me", String(state.me)); } catch (e) {} } }
+  else if (!location.hash && state.me) state.view = "me";
+  function saveMe() { try { if (state.me) localStorage.setItem("ldash-me", String(state.me)); else localStorage.removeItem("ldash-me"); } catch (e) {} }
+  function save() { try { localStorage.setItem("ldash", JSON.stringify({ view: state.view === "me" ? "plan" : state.view, grp: state.grp, pipe: state.pipe, lmode: state.lmode, dmode: state.dmode, onlyWait: state.onlyWait, nperiod: state.nperiod, bucket: state.bucket })); } catch (e) {} }
 
   const HOUR = 3600e3;
   const NOUNS = {
@@ -1127,9 +1150,11 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
   // «Регламент новых лидов» (user's rules 10.12.2026): within the owner's first 8 working hours after the move to
   // «Взят в работу» — 3 calls (30+ min apart) and 2 messages with a phone, 3 messages without; a client's answer waives it
   const NOTE_NORM = "Регламент новых лидов — каждый новый лид, переведённый на этап «Взят в работу», проверяется до 20:00 МСК (позже клиентам не звоним). Если до 20:00 у менеджера остаётся меньше 2 часов смены (лид взят под конец смены, после неё, ночью или в выходной), срок — 20:00 МСК следующего рабочего дня. Если у лида есть телефон, нужно 2 исходящих звонка и 2 сообщения; звонки считаются отдельными попытками, только если между ними не меньше 30 минут. Если телефона нет — 2 сообщения. Сообщением считается сообщение в чат, SMS или письмо из карточки лида. Звонок засчитывается любой, и разговор, и попытка дозвониться. Сообщение — написанное менеджером (из Битрикса или с телефона через Wazzup); шаблоны роботов и бот Suvvy не считаются. Если клиент ответил — написал в чат, поговорил по телефону, лид переведён в «Клиент ответил» или квалифицирован, — норма больше не нужна. Дубли и спам не проверяются, как и лиды, закрытые как «Не прошёл BANT» до срока. Нарушение засчитывается, когда срок прошёл, а попыток меньше нормы. Звонки с личного телефона и переписка вне Битрикса не видны. Данные обновляются раз в 15 минут.";
-  const NPERIODS = [["today", "Сегодня"], ["yday", "Вчера"], ["week", "7 дней"]];
+  const NPERIODS = [["due", "Срок сегодня"], ["today", "Сегодня"], ["yday", "Вчера"], ["week", "7 дней"]];
   function normPeriod(all, now) {
     const today = mskDay(now);
+    // «Срок сегодня»: the norm isn't met yet and the deadline is today's 20:00 (the plan's step 2)
+    if (state.nperiod === "due") return all.filter((x) => x.state === "open" && x.end && Date.parse(x.end) < today + DAY_MS);
     const lo = state.nperiod === "today" ? today : state.nperiod === "yday" ? today - DAY_MS : today - 7 * DAY_MS;
     const hi = state.nperiod === "yday" ? today : Infinity;
     return all.filter((x) => { const t = Date.parse(x.entry); return t >= lo && t < hi; });
@@ -1149,9 +1174,9 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const items = normPeriod(all, now);
     const by = (st) => items.filter((x) => x.state === st);
     const miss = by("miss"), ok = by("ok"), contact = by("contact"), open = by("open");
-    const pl = { today: "сегодня", yday: "вчера", week: "за 7 дней" }[state.nperiod];
+    const pl = { today: "сегодня", yday: "вчера", week: "за 7 дней", due: "" }[state.nperiod];
     $("title").textContent = "Регламент новых лидов";
-    $("sub").textContent = "Группы продаж B2C МСК и НСК · новые лиды, взятые в работу " + pl + " · до 20:00 МСК: с телефоном — 2 звонка и 2 сообщения, без телефона — 2 сообщения";
+    $("sub").textContent = "Группы продаж B2C МСК и НСК · " + (state.nperiod === "due" ? "норма ещё не выполнена, срок сегодня в 20:00 МСК" : "новые лиды, взятые в работу " + pl) + " · до 20:00 МСК: с телефоном — 2 звонка и 2 сообщения, без телефона — 2 сообщения";
     $("note").textContent = NOTE_NORM + " Последний расчёт — " + fmt.format(new Date(R.updatedAt)) + " МСК.";
     $("only-wait-box").hidden = true;
     $("legend").hidden = true;
@@ -1176,7 +1201,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     for (const x of items) { if (!byMgr.has(x.managerId)) byMgr.set(x.managerId, []); byMgr.get(x.managerId).push(x); }
     const cnt = (id, st) => (byMgr.get(id) || []).filter((x) => x.state === st).length;
     const shown = managers.filter((m) => byMgr.has(m.id))
-      .sort((a, b) => cnt(b.id, "miss") - cnt(a.id, "miss") || a.name.localeCompare(b.name, "ru"));
+      .sort((a, b) => (state.nperiod === "due" ? cnt(b.id, "open") - cnt(a.id, "open") : 0) || cnt(b.id, "miss") - cnt(a.id, "miss") || a.name.localeCompare(b.name, "ru"));
     if (state.manager && !byMgr.has(state.manager)) state.manager = null;
     const box = $("mgrs"); box.replaceChildren();
     for (const m of shown) {
@@ -1187,7 +1212,9 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       const card = el("button", { type: "button", class: "mgr" + (mi.length ? "" : " zero"), "aria-pressed": String(state.manager === m.id), title: "Показать лиды" },
         el("div", { class: "mgr-top" },
           el("div", {}, el("div", { class: "mgr-name", text: m.name }), el("div", { class: "mgr-grp", text: grpName(m.group) })),
-          el("div", { class: "mgr-count", title: "Нарушений из проверенных лидов (без ответивших клиентов и тех, где срок ещё идёт)" }, String(mi.length), el("small", { text: " / " + fin }))),
+          state.nperiod === "due"
+            ? el("div", { class: "mgr-count", title: "Лидов, где норма ещё не выполнена, а срок сегодня в 20:00" }, String(cnt(m.id, "open")))
+            : el("div", { class: "mgr-count", title: "Нарушений из проверенных лидов (без ответивших клиентов и тех, где срок ещё идёт)" }, String(mi.length), el("small", { text: " / " + fin }))),
         el("div", { class: "mgr-meta" }, el("span", { text: "Нарушений регламента" }), el("span", { class: mi.length ? "wait" : "", text: mi.length + " из " + fin })),
         row("· не хватило звонков", calls, "wait"),
         row("· не хватило сообщений", msgs, "wait"),
@@ -1233,78 +1260,204 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
         el("tbody", {}, ...rows)))));
   }
 
-  // «План на день» (user, 17.12.2026): the day's work per manager in the agreed order — waiting clients, failed sends,
-  // payments due, new leads' norm, leads not called today / over a day on «Взят в работу», the rest of «На сегодня»,
-  // tasks; the weekly clean-up (close / move on / fill in) apart. Counts only, built from the snapshot; each step opens
-  // the mode with the manager's own list.
-  const NOTE_PLAN = "План на день — что менеджеру сделать сегодня, по порядку. 1. Ответить клиентам, которые ждут ответа. 2. Дослать сообщения, которые не дошли (или позвонить). 3. Связаться по сделкам «Готов оплачивать» и «Дожимаем», где это нужно сегодня. 4. Новые лиды: 2 звонка (с перерывом от 30 минут) и 2 сообщения до срока по регламенту. 5. Позвонить лидам на «Взят в работу», которым сегодня ещё не звонили. 6. Решить судьбу лидов, которые дольше суток на «Взят в работу»: квалифицировать, перевести в недозвон или закрыть. 7. Остальные сделки «На сегодня». К концу дня в пунктах 1–7 должно быть 0. Под чертой — то, что разбирают в свободное время и раз в неделю: просроченные задачи и карточки без задачи, сделки «К закрытию», «Двигай дальше», «Заполнить карточку». Цифры — сколько осталось сейчас; нажмите на менеджера, чтобы увидеть его план и открыть нужный список. Данные из Bitrix24 обновляются раз в 15 минут.";
-  function planOf(id, ctx) {
+  // «План на день» (user, 17.12.2026, agreed step by step): the manager's day in order of priority, each card in the
+  // first step it fits only. 1 chats (waiting + failed sends), 2 new leads' reglament norm due today, 3 «Готов оплачивать»
+  // / «Дожимаем» with the pay date empty or past, 4 «В2С Продажа» tasks (overdue, due today, none), 5 leads silent > 24 h,
+  // 6 «Взят в работу» not called today. Red = urgent: waiting > 1 h, < 3 h to the 20:00 deadline, step 3 after 11:00,
+  // overdue tasks, today's tasks after 17:00 (the manager's local time). Below the line: what to clear when 1–6 are done.
+  const NOTE_PLAN = "План на день — что сделать сегодня, по порядку приоритета. 1. Ответить в чатах: клиент написал и ждёт ответа, или наше сообщение не дошло. 2. Новые лиды: норма регламента (2 звонка с перерывом от 30 минут и 2 сообщения, без телефона — 2 сообщения) со сроком сегодня в 20:00. 3. «Готов оплачивать» и «Дожимаем»: не должно быть сделок, где «Дата Готов оплачивать» пустая или уже прошла; к 11:00 даты актуализированы. 4. Задачи «В2С Продажа»: сегодняшние выполнены, просроченных с прошлых дней нет, у каждой сделки есть задача. 5. Лиды без касаний больше 24 часов. 6. Лиды на «Взят в работу» с телефоном, которым сегодня не звонили. Каждая карточка стоит в одном, самом верхнем пункте. Красным — срочное: клиент ждёт больше часа, до срока лида меньше 3 часов, даты оплаты после 11:00, просроченные задачи, сегодняшние задачи после 17:00 (по времени менеджера). Зелёный ✓ — пункт выполнен. К концу дня во всех пунктах должно быть 0. Под чертой — что разобрать, когда пункты закрыты. Данные из Bitrix24 обновляются раз в 15 минут: отработанная карточка уходит из плана после обновления.";
+  const PLAN_N = 6;
+  const tzOf = (m) => (m && /НСК/.test(m.group) ? 7 : 3);
+  const localDay = (ms, tz) => Math.floor((ms + tz * HOUR) / DAY_MS) * DAY_MS - tz * HOUR;
+  const localHour = (ms, tz) => new Date(ms + tz * HOUR).getUTCHours();
+  const hhmm = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" });
+  const STAGE_RU = { ready: "Готов оплачивать", push: "Дожимаем" };
+  function planOf(m, ctx) {
     const { snap, now, rules } = ctx;
-    const today = mskDay(now), tomorrow = today + DAY_MS;
-    const lv = snap.views.leads || {};
+    const id = m.id, tz = tzOf(m), today = localDay(now, tz), tomorrow = today + DAY_MS, hour = localHour(now, tz);
     const own = (x) => x.managerId === id;
-    const waiting = (lv.waiting || []).filter(own).length;
-    const undeliv = state.undeliv ? state.undeliv.items.filter((x) => own(x) && Date.parse(x.at) >= today).length : 0;
-    const rItems = rules ? rules.items.filter((x) => own(x) && ruleBucket(x, rules) === "today") : [];
-    const pay = rItems.filter((x) => x.stage === "ready" || x.stage === "push").length;
-    const dealsToday = rItems.length - pay;
-    const norm = state.reglament ? state.reglament.leads.filter((x) => own(x) && x.state === "open" && x.end && Date.parse(x.end) < tomorrow) : [];
-    const left = norm.reduce((a, x) => ({ calls: a.calls + Math.max(0, x.need.calls - x.got.calls), msgs: a.msgs + Math.max(0, x.need.msgs - x.got.msgs) }), { calls: 0, msgs: 0 });
+    const lv = snap.views.leads || {};
+    const seen = new Set();
+    const put = (list, entity, xid, note, urgent, part) => {
+      const k = entity + ":" + xid;
+      if (seen.has(k)) return;
+      seen.add(k);
+      list.push({ entity, id: xid, note, urgent: Boolean(urgent), part });
+    };
+    const left = (h) => (h >= 1 ? Math.floor(h) + " ч " : "") + Math.round((h % 1) * 60) + " мин";
+    // 1 — chats
+    const chats = [];
+    for (const x of (lv.waiting || []).filter(own).sort((a, b) => Date.parse(a.since) - Date.parse(b.since))) {
+      const w = (now - Date.parse(x.since)) / HOUR;
+      put(chats, "lead", x.id, "ждёт ответа " + (w < 1 ? Math.max(1, Math.round(w * 60)) + " мин" : dur(w)) + (x.attemptAt ? " · звонили " + fmt.format(new Date(x.attemptAt)) + ", не дозвонились" : ""), w > 1, "Клиент ждёт ответа");
+    }
+    if (state.undeliv) for (const x of state.undeliv.items.filter((x) => own(x) && Date.parse(x.at) >= mskDay(now))) {
+      put(chats, x.entity, x.id, "не доставлено в " + hhmm.format(new Date(x.at)) + " · " + (x.hint || x.reason || ""), false, "Ошибка отправки");
+    }
+    // 2 — new leads' norm due today
+    const norm = [];
+    if (state.reglament) for (const x of state.reglament.leads.filter((x) => own(x) && x.state === "open" && x.end && Date.parse(x.end) < tomorrow).sort((a, b) => Date.parse(a.end) - Date.parse(b.end))) {
+      const c = Math.max(0, x.need.calls - x.got.calls), s = Math.max(0, x.need.msgs - x.got.msgs);
+      const need = [c ? c + " " + plural(c, ["звонок", "звонка", "звонков"]) : "", s ? s + " " + plural(s, ["сообщение", "сообщения", "сообщений"]) : ""].filter(Boolean).join(" и ");
+      const h = (Date.parse(x.end) - now) / HOUR;
+      put(norm, "lead", x.id, "нужно ещё " + (need || "—") + " · до срока " + (h > 0 ? left(h) : "срок прошёл"), h < 3, null);
+    }
+    // 3 and 4 — «В2С Продажа»: the compact list of every open deal (rules.plan); without it — the deals with violations
+    const deals = rules ? (rules.plan || rules.items).filter(own) : [];
+    const pay = [];
+    for (const x of deals.filter((x) => x.stage === "ready" || x.stage === "push")) {
+      const pd = x.payDate !== undefined ? x.payDate : null;
+      const bad = rules.plan ? !pd || localDay(Date.parse(pd), 3) < mskDay(now) : (x.rules || []).some((r) => r.code === "paydate");
+      if (bad) put(pay, "deal", x.id, STAGE_RU[x.stage] + " · " + (pd ? "дата оплаты " + dayFmt.format(new Date(pd)) + " прошла" : "нет даты оплаты"), hour >= 11, null);
+    }
+    // overdue (oldest first), then today's, then deals with no task
+    const tasks = [];
+    const byDue = deals.filter((x) => x.taskDue).sort((a, b) => Date.parse(a.taskDue) - Date.parse(b.taskDue));
+    for (const x of byDue) if (Date.parse(x.taskDue) < today) put(tasks, "deal", x.id, "задача просрочена с " + dayFmt.format(new Date(x.taskDue)), true, null);
+    for (const x of byDue) { const t = Date.parse(x.taskDue); if (t >= today && t < tomorrow) put(tasks, "deal", x.id, "задача на сегодня, " + hhmm.format(new Date(t)) + " МСК", hour >= 17, null); }
+    for (const x of deals) if (x.hasTask === false) put(tasks, "deal", x.id, "нет открытой задачи", false, null);
+    // 5 — silent leads; 6 — «Взят в работу» with a phone, not called today
+    const silent = [];
+    for (const x of (lv.items || []).filter(own).sort((a, b) => Date.parse(a.silentSince) - Date.parse(b.silentSince))) {
+      put(silent, "lead", x.id, (x.stage || "") + " · без касаний " + dur((now - Date.parse(x.silentSince)) / HOUR), false, null);
+    }
     const iw = (lv.inWork || []).filter(own);
-    const notCalled = iw.filter((x) => x.hasPhone && !(x.lastCall && Date.parse(x.lastCall) >= today)).length;
-    const overDay = iw.filter((x) => now - Date.parse(x.moved) > DAY_MS).length;
-    const t = snap.tasks ? snap.tasks.items.filter(own) : [];
-    const overdue = t.filter((x) => x.kind === "overdue").length, noTask = t.filter((x) => x.kind === "none").length;
-    const wk = { close: 0, move: 0, fill: 0 };
-    if (rules) for (const x of rules.items) if (own(x)) { const k = ruleBucket(x, rules); if (k in wk) wk[k]++; }
-    const leadsMode = (m) => () => { state.view = "leads"; state.lmode = m; if (m === "norm") state.nperiod = "week"; };
+    const calls = [];
+    for (const x of iw.filter((x) => x.hasPhone && !(x.lastCall && Date.parse(x.lastCall) >= mskDay(now))).sort((a, b) => (Date.parse(a.lastCall) || 0) - (Date.parse(b.lastCall) || 0))) {
+      put(calls, "lead", x.id, x.lastCall ? "последний звонок " + fmt.format(new Date(x.lastCall)) : "ни разу не звонили", false, null);
+    }
+    const leadsMode = (md) => () => { state.view = "leads"; state.lmode = md; if (md === "norm") state.nperiod = "due"; };
     const dealsMode = (b) => () => { state.view = "deals"; state.dmode = "rules"; state.pipe = 27; state.bucket = b; state.ruleStage = null; state.showAll = false; };
-    const leftText = [left.calls ? left.calls + " " + plural(left.calls, ["звонок", "звонка", "звонков"]) : "", left.msgs ? left.msgs + " " + plural(left.msgs, ["сообщение", "сообщения", "сообщений"]) : ""].filter(Boolean).join(" и ");
+    const step = (what, short, how, items, go) => ({ what, short, how, items, n: items.length, urgent: items.filter((x) => x.urgent).length, go });
     const steps = [
-      { n: waiting, what: "Ответить клиентам, которые ждут ответа", short: "Клиент ждёт ответа", how: "Клиент написал последним — ответить в чат или дозвониться.", go: leadsMode("wait") },
-      { n: undeliv, what: "Дослать сообщения, которые не дошли", short: "Ошибка отправки", how: "Wazzup не доставил сообщение — написать в другой мессенджер или позвонить.", go: leadsMode("undeliv") },
-      { n: pay, what: "Оплаты: «Готов оплачивать» и «Дожимаем»", short: "Оплаты сегодня", how: "День оплаты, дата оплаты или ежедневная попытка — связаться и записать итог.", go: dealsMode("today") },
-      { n: norm.length, what: "Новые лиды: норма регламента", short: "Новые лиды", how: norm.length ? "Осталось: " + leftText + " (" + norm.length + " " + plural(norm.length, ["лид", "лида", "лидов"]) + "). Норма — 2 звонка с перерывом от 30 минут и 2 сообщения до срока." : "Все новые лиды со сроком сегодня отработаны.", go: leadsMode("norm") },
-      { n: notCalled, what: "Позвонить лидам на «Взят в работу»", short: "Не звонили сегодня", how: "Лиды с телефоном, которым сегодня ещё не звонили.", go: leadsMode("inwork") },
-      { n: overDay, what: "Лиды дольше суток на «Взят в работу»", short: "Больше суток на этапе", how: "Квалифицировать, перевести в недозвон или закрыть.", go: leadsMode("inworko") },
-      { n: dealsToday, what: "Остальные сделки «На сегодня»", short: "Сделки на сегодня", how: "Попытка по ритму этапа, задача на сегодня, срок этапа вышел.", go: dealsMode("today") },
+      step("Ответить в чатах", "Ответить в чатах", "Клиент написал и ждёт ответа — ответить или дозвониться. Сообщение не дошло — написать в другой мессенджер или позвонить.", chats, leadsMode("wait")),
+      step("Новые лиды: норма регламента", "Новые лиды", "До 20:00: с телефоном 2 звонка с перерывом от 30 минут и 2 сообщения, без телефона — 2 сообщения.", norm, leadsMode("norm")),
+      step("«Готов оплачивать» и «Дожимаем»: дата оплаты", "Даты оплаты", "К 11:00: проверить оплату, поставить новую «Дату Готов оплачивать», перевести или закрыть.", pay, dealsMode("today")),
+      step("Задачи «В2С Продажа»", "Задачи", "Выполнить сегодняшние, закрыть или перенести просроченные, поставить задачу сделкам без неё.", tasks, () => { state.view = "tasks"; }),
+      step("Лиды без касаний больше 24 часов", "Без касаний 24 ч", "Написать или позвонить.", silent, leadsMode("silent")),
+      step("Позвонить лидам на «Взят в работу»", "Не звонили сегодня", "Лиды с телефоном, которым сегодня ещё не звонили.", calls, leadsMode("inwork")),
     ];
+    const wk = { close: 0, move: 0, fill: 0, today: 0 };
+    if (rules) for (const x of rules.items) if (own(x) && !seen.has("deal:" + x.id)) { const k = ruleBucket(x, rules); if (k in wk) wk[k]++; }
+    const overDay = iw.filter((x) => now - Date.parse(x.moved) > DAY_MS && !seen.has("lead:" + x.id)).length;
     const weekly = [
-      { n: overdue + noTask, what: "Задачи: просроченные и карточки без задачи", short: "Задачи", week: true, how: (overdue ? overdue + " " + plural(overdue, ["просроченная задача", "просроченные задачи", "просроченных задач"]) : "просроченных задач нет") + " · " + (noTask ? noTask + " " + plural(noTask, ["карточка", "карточки", "карточек"]) + " без задачи" : "без задачи — нет") + ".", go: () => { state.view = "tasks"; } },
-      { n: wk.close, what: "Сделки «К закрытию»", short: "К закрытию", how: "Клиент молчит весь срок этапа — закрыть.", go: dealsMode("close"), week: true },
-      { n: wk.move, what: "Сделки «Двигай дальше»", short: "Двигай дальше", how: "Клиент на связи, но сделка застряла — перевести на следующий этап.", go: dealsMode("move"), week: true },
-      { n: wk.fill, what: "Заполнить карточки", short: "Заполнить карточку", how: "Не хватает комментария, теста или суммы.", go: dealsMode("fill"), week: true },
+      { n: overDay, what: "Лиды дольше суток на «Взят в работу»", how: "Квалифицировать, перевести в недозвон или закрыть.", go: leadsMode("inworko") },
+      { n: wk.today, what: "Другие сделки «На сегодня»", how: "Попытка по ритму этапа, срок этапа вышел, клиент ответил.", go: dealsMode("today") },
+      { n: wk.close, what: "Сделки «К закрытию»", how: "Клиент молчит весь срок этапа — закрыть.", go: dealsMode("close") },
+      { n: wk.move, what: "Сделки «Двигай дальше»", how: "Клиент на связи, но сделка застряла — перевести на следующий этап.", go: dealsMode("move") },
+      { n: wk.fill, what: "Заполнить карточки", how: "Не хватает комментария, теста или суммы.", go: dealsMode("fill") },
     ];
-    return { steps, weekly, left: steps.filter((s) => s.n > 0).length, waiting, normN: norm.length, pay, overDay };
+    return { steps, weekly, left: steps.filter((s) => s.n).length, urgent: steps.reduce((a, s) => a + s.urgent, 0), total: steps.reduce((a, s) => a + s.n, 0) };
+  }
+  const planCtx = (snap, now) => ({ snap, now, rules: snap.views.deals && snap.views.deals.rules });
+  // The steps with their cards inline (the manager's window and the head's tab on a click)
+  function planSteps(m, p) {
+    const out = [];
+    p.steps.forEach((s, i) => {
+      const head = el("div", { class: "plan-row" + (s.n ? "" : " done") },
+        el("i", { text: String(i + 1) }), el("div", { class: "what", text: s.what }),
+        el("div", { class: "num" + (s.urgent ? " urg" : ""), text: s.n ? String(s.n) : "✓" },
+          s.urgent && s.urgent < s.n ? el("small", { text: " · срочно " + s.urgent }) : null),
+        el("span", {}), el("div", { class: "how", text: s.n ? s.how : "Готово." }));
+      const box = el("div", { class: "plan-step" }, head);
+      if (s.n) {
+        const lim = state.planOpen && state.planOpen[i] ? Infinity : 10;
+        let part = null;
+        const rows = [];
+        for (const x of s.items.slice(0, lim)) {
+          if (x.part && x.part !== part) { part = x.part; rows.push(el("div", { class: "pi-part", text: part })); }
+          rows.push(el("div", { class: "pi" + (x.urgent ? " urg" : "") }, card(x), el("span", { class: "pi-note", text: x.note })));
+        }
+        if (s.items.length > lim) {
+          const more = el("button", { type: "button", class: "close", text: "Показать все " + s.items.length });
+          more.addEventListener("click", () => { state.planOpen = { ...(state.planOpen || {}), [i]: true }; render(); });
+          rows.push(el("div", { class: "pi more" }, more));
+        }
+        box.append(el("div", { class: "plan-items" }, ...rows));
+      }
+      out.push(box);
+    });
+    out.push(el("div", { class: "plan-head", text: "Когда пункты 1–6 закрыты — разбор хвостов" }));
+    for (const s of p.weekly) {
+      const open = el("button", { type: "button", class: "close", text: "Открыть список" });
+      open.addEventListener("click", () => { s.go(); state.manager = m.id; save(); render(); window.scrollTo({ top: 0 }); });
+      out.push(el("div", { class: "plan-row week" }, el("i", { text: "·" }), el("div", { class: "what", text: s.what }),
+        el("div", { class: "num", text: String(s.n) }), s.n ? open : el("span", {}), el("div", { class: "how", text: s.how })));
+    }
+    return out;
+  }
+  // «Мой день»: the manager's own window — picked once, remembered in this browser (…/#me, …/#me/<id>)
+  function renderMe(snap, now) {
+    const tabsEl = $("tabs");
+    tabsEl.hidden = true; $("pipes").hidden = true; $("lmode").hidden = true; $("nperiod").hidden = true; $("stages-box").hidden = true;
+    $("grp").closest(".toolbar").hidden = true; $("mgrs").closest("section").hidden = true;
+    document.querySelector(".stats").classList.add("rules");
+    $("note").textContent = NOTE_PLAN;
+    const list = $("list"); list.replaceChildren();
+    const m = snap.managers.find((x) => x.id === state.me);
+    const all = el("a", { href: "#plan", text: "Все списки и команда" });
+    all.addEventListener("click", (e) => { e.preventDefault(); state.view = "plan"; state.manager = null; history.replaceState(null, "", location.pathname); save(); render(); });
+    if (!m) {
+      $("title").textContent = "Мой день";
+      $("sub").textContent = "Выберите себя — дашборд запомнит выбор в этом браузере";
+      document.querySelector(".stats").hidden = true;
+      const pick = el("div", { class: "me-pick" }, ...snap.managers.slice().sort((a, b) => a.name.localeCompare(b.name, "ru")).map((x) => {
+        const b = el("button", { type: "button", class: "close", text: x.name });
+        b.addEventListener("click", () => { state.me = x.id; saveMe(); render(); window.scrollTo({ top: 0 }); });
+        return b;
+      }));
+      list.append(pick, el("p", { class: "me-links" }, all));
+      return;
+    }
+    document.querySelector(".stats").hidden = false;
+    const p = planOf(m, planCtx(snap, now));
+    $("title").textContent = "Мой день · " + m.name;
+    $("sub").textContent = "Что сделать сегодня, по порядку · к концу дня во всех пунктах 0";
+    $("s-total").textContent = p.left;
+    $("s-total-l").textContent = "из " + PLAN_N + " пунктов не закрыто";
+    $("s-wait").textContent = p.urgent;
+    $("s-wait-l").textContent = "срочно — сделать в первую очередь";
+    $("s-week").textContent = p.total;
+    $("s-crit-l").textContent = plural(p.total, ["карточка", "карточки", "карточек"]) + " в плане";
+    const ev = state.activity && state.activity.events ? state.activity.events.filter((e) => e.managerId === m.id) : null;
+    $("s-mgr").textContent = ev ? ev.filter((e) => e.kind === "call" && e.outgoing).length + " / " + ev.filter((e) => e.kind === "msg").length : "—";
+    $("s-mgr-l").textContent = "сделано сегодня: звонков / сообщений";
+    document.querySelector(".stats").classList.toggle("me-urg", p.urgent > 0);
+    const change = el("a", { href: "#me", text: "Это не я — выбрать другого" });
+    change.addEventListener("click", (e) => { e.preventDefault(); state.me = null; saveMe(); render(); });
+    list.append(el("div", { class: "group" }, ...planSteps(m, p)), el("p", { class: "me-links" }, all, el("span", { text: " · " }), change));
   }
   function renderPlan(snap, managers, mgrById, inGrp, now) {
-    const ctx = { snap, now, rules: snap.views.deals && snap.views.deals.rules };
-    const plans = new Map(managers.map((m) => [m.id, planOf(m.id, ctx)]));
-    const sum = (k) => [...plans.values()].reduce((a, p) => a + p[k], 0);
+    const ctx = planCtx(snap, now);
+    const plans = new Map(managers.map((m) => [m.id, planOf(m, ctx)]));
+    const sum = (f) => [...plans.values()].reduce((a, p) => a + f(p), 0);
     $("title").textContent = "План на день";
-    $("sub").textContent = "Группы продаж B2C МСК и НСК · что сделать сегодня, по порядку · к концу дня в пунктах 1–7 должно быть 0";
-    $("note").textContent = NOTE_PLAN;
-    $("s-total").textContent = sum("waiting");
-    $("s-total-l").textContent = "клиентов ждут ответа";
-    $("s-wait").textContent = sum("pay");
-    $("s-wait-l").textContent = "оплат и дожимов на сегодня";
-    $("s-week").textContent = sum("normN");
-    $("s-crit-l").textContent = "новых лидов — норма не выполнена, срок сегодня";
-    $("s-mgr").textContent = sum("overDay");
-    $("s-mgr-l").textContent = "лидов дольше суток на «Взят в работу»";
-    const shown = managers.slice().sort((a, b) => plans.get(b.id).left - plans.get(a.id).left || a.name.localeCompare(b.name, "ru"));
+    $("sub").textContent = "Группы продаж B2C МСК и НСК · что сделать сегодня, по порядку · к концу дня во всех пунктах 0";
+    $("note").textContent = NOTE_PLAN + " Свой план менеджер открывает по ссылке …/#me — «Мой день».";
+    $("s-total").textContent = sum((p) => p.steps[0].n);
+    $("s-total-l").textContent = "в чатах: клиент ждёт ответа или сообщение не дошло";
+    $("s-wait").textContent = sum((p) => p.steps[1].n);
+    $("s-wait-l").textContent = "новых лидов — норма не выполнена, срок сегодня";
+    $("s-week").textContent = sum((p) => p.steps[2].n);
+    $("s-crit-l").textContent = "сделок с пустой или прошедшей датой оплаты";
+    $("s-mgr").textContent = sum((p) => p.urgent);
+    $("s-mgr-l").textContent = "срочных карточек у команды";
+    const shown = managers.slice().sort((a, b) => plans.get(b.id).urgent - plans.get(a.id).urgent || plans.get(b.id).left - plans.get(a.id).left || a.name.localeCompare(b.name, "ru"));
     if (state.manager && !plans.has(state.manager)) state.manager = null;
     const box = $("mgrs"); box.replaceChildren();
     for (const m of shown) {
       const p = plans.get(m.id);
-      const step = (s, i) => el("div", { class: "pstep" + (s.week ? " week" : s.n ? "" : " done") }, el("i", { text: s.week ? "" : String(i + 1) }), el("span", { text: s.short }), el("b", { text: s.n || s.week ? String(s.n) : "✓" }));
+      const step = (s, i) => el("div", { class: "pstep" + (!s.n ? " done" : s.urgent ? " urg" : "") }, el("i", { text: String(i + 1) }), el("span", { text: s.short }),
+        el("b", { text: s.n ? String(s.n) : "✓" }, s.urgent && s.urgent < s.n ? el("small", { text: " (" + s.urgent + ")" }) : null));
       const card = el("button", { type: "button", class: "mgr" + (p.left ? "" : " zero"), "aria-pressed": String(state.manager === m.id), title: "Показать план менеджера" },
         el("div", { class: "mgr-top" },
           el("div", {}, el("div", { class: "mgr-name", text: m.name }), el("div", { class: "mgr-grp", text: grpName(m.group) })),
-          el("div", { class: "mgr-count", title: "Сколько пунктов 1–7 ещё не закрыто" }, String(p.left), el("small", { text: " / 7" }))),
-        ...p.steps.map(step), el("div", { class: "psep" }), ...p.weekly.map((s) => step(s, 0)));
+          el("div", { class: "mgr-count", title: "Сколько пунктов из " + PLAN_N + " ещё не закрыто" }, String(p.left), el("small", { text: " / " + PLAN_N }))),
+        ...p.steps.map(step),
+        el("div", { class: "mgr-meta" }, el("span", { text: "Срочно" }), el("span", { class: p.urgent ? "wait" : "ok", text: String(p.urgent) })));
       card.addEventListener("click", () => {
         state.manager = state.manager === m.id ? null : m.id;
+        state.planOpen = null;
         render();
         if (state.manager) $("list").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
       });
@@ -1312,26 +1465,17 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     }
     const list = $("list"); list.replaceChildren();
     if (!state.manager) {
-      list.append(el("div", { class: "empty", text: "Нажмите на менеджера, чтобы увидеть его план на день и открыть нужный список." }));
+      list.append(el("div", { class: "empty", text: "Нажмите на менеджера, чтобы увидеть его план на день с карточками." }));
       return;
     }
     const m = mgrById.get(state.manager), p = plans.get(m.id);
     const close = el("button", { type: "button", class: "close", text: "Свернуть" });
     close.addEventListener("click", () => { state.manager = null; render(); });
-    const row = (s, i) => {
-      const open = el("button", { type: "button", class: "close", text: "Открыть список" });
-      open.addEventListener("click", () => { s.go(); state.manager = m.id; save(); render(); window.scrollTo({ top: 0 }); });
-      return el("div", { class: "plan-row" + (s.week ? " week" : s.n ? "" : " done") },
-        el("i", { text: s.week ? "·" : String(i + 1) }), el("div", { class: "what", text: s.what }),
-        el("div", { class: "num", text: s.n || s.week ? String(s.n) : "✓" }), s.n ? open : el("span", {}),
-        el("div", { class: "how", text: s.how }));
-    };
     list.append(el("h2", { text: "План на день · " + m.name }), el("div", { class: "group" },
       el("div", { class: "group-head" },
-        el("div", {}, el("b", { text: m.name }), el("span", { text: "  " + (p.left ? "осталось пунктов: " + p.left + " из 7" : "пункты 1–7 закрыты") + " · " + grpName(m.group) })),
+        el("div", {}, el("b", { text: m.name }), el("span", { text: "  " + (p.left ? "не закрыто пунктов: " + p.left + " из " + PLAN_N + (p.urgent ? " · срочно " + p.urgent : "") : "все пункты закрыты") + " · " + grpName(m.group) + " · личная ссылка …/#me/" + m.id })),
         close),
-      el("div", { class: "plan-head", text: "Сегодня, по порядку" }), ...p.steps.map(row),
-      el("div", { class: "plan-head", text: "Когда пункты 1–7 закрыты — разбор хвостов" }), ...p.weekly.map((s) => row(s, 0))));
+      ...planSteps(m, p)));
   }
 
   function render() {
@@ -1340,7 +1484,10 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const snap = state.snap;
     if (!snap || !snap.views) return;
     const isFeed = state.view === "feed" && Boolean(state.activity);
-    const isPlan = state.view === "plan";
+    const isPlan = state.view === "plan", isMe = state.view === "me";
+    $("tabs").hidden = false; $("grp").closest(".toolbar").hidden = false; $("mgrs").closest("section").hidden = false;
+    document.querySelector(".stats").hidden = false; document.querySelector(".stats").classList.remove("me-urg");
+    if (isMe) return renderMe(snap, Date.now());
     if (!isFeed && !isPlan && (state.view === "tasks" ? !snap.tasks : !snap.views[state.view])) state.view = Object.keys(snap.views)[0];
     // The upsell group is on «Сделки» and «Лента событий»; the pipeline switcher — on «Сделки» only
     const isDeals = !isFeed && state.view === "deals";
@@ -1416,6 +1563,12 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       const b = el("button", { type: "button", role: "tab", "aria-selected": String(isPlan), title: "Что сделать сегодня, по порядку" },
         el("span", { text: "План на день" }));
       b.addEventListener("click", () => { state.view = "plan"; state.manager = null; save(); render(); });
+      tabs.append(b);
+    }
+    {
+      const b = el("button", { type: "button", role: "tab", "aria-selected": "false", title: "План одного менеджера с карточками — окно менеджера" },
+        el("span", { text: "Мой день" }));
+      b.addEventListener("click", () => { state.view = "me"; state.manager = null; render(); window.scrollTo({ top: 0 }); });
       tabs.append(b);
     }
     for (const [key, v] of Object.entries(snap.views)) {

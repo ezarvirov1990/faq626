@@ -493,3 +493,18 @@ test("ГенКонф: «Выбрал категорию билета» — ticke
   assert.deepEqual(R.stages.map((s) => s.key), ["gnew", "gwork", "gchoice", "gready"]);
   assert.deepEqual(R.items.map((x) => x.id), [1]);
 });
+
+test("buildRules lists every open «В2С Продажа» deal for the day plan: pay date, earliest task, no task", () => {
+  const pay = Date.parse("2026-10-20T00:00:00+03:00");
+  const deals = [
+    deal({ id: 7, managerId: 73919, stageId: st.ready, movedAt: now - DAY, payDate: pay, tasks: [now + DAY, now - 2 * DAY] }),
+    deal({ id: 8, managerId: 73919, stageId: st.need, movedAt: now - DAY, attempts: [now - DAY], comments: [now - DAY], request: true, tasks: [] }),
+  ];
+  const R = buildRules(deals, { now, worked: new Set() });
+  const p = new Map(R.plan.map((x) => [x.id, x]));
+  assert.equal(p.get(7).stage, "ready");
+  assert.equal(p.get(7).payDate, new Date(pay).toISOString());
+  assert.equal(p.get(7).taskDue, new Date(now - 2 * DAY).toISOString());
+  assert.equal(p.get(8).hasTask, false);
+  assert.equal(buildRules(deals, { now, worked: new Set(), pipeline: 65 }).plan, undefined);
+});

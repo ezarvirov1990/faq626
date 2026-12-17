@@ -385,11 +385,16 @@ export function buildRules(deals, { now, flow = null, weeks = null, worked = new
   const stages = (pipeline === UPSELL_PIPELINE ? UPSELL_STAGES : pipeline === GENCONF_PIPELINE ? GENCONF_STAGES : STAGES).map((s) => ({ key: s.key, name: s.name, limitDays: s.limitDays, byManager: {} }));
   const byKey = new Map(stages.map((s) => [s.key, s]));
   const items = [];
+  // «План на день» (17.12.2026): every open deal on a checked stage of the main pipeline, compact — the pay date and
+  // the earliest open task deadline (null = none dated), hasTask false = no open task at all
+  const plan = pipeline === RULE_PIPELINE ? [] : null;
+  const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString() : null);
   for (const d of deals) {
     const r = stageRules({
       ...d, worksToday: worksToday(d.managerId, now, worked, schedules), prevWorkDay: prevWorkDay(d.managerId, now, schedules),
     }, now);
     if (!r || !byKey.has(r.stage)) continue;
+    if (plan) plan.push({ id: d.id, managerId: d.managerId, stage: r.stage, payDate: iso(d.payDate), taskDue: iso(r.taskDue), hasTask: r.hasTask });
     const m = (byKey.get(r.stage).byManager[d.managerId] ||= { open: 0, sum: 0, over: 0 });
     m.open++;
     m.sum += Number(d.amount) || 0;
@@ -403,7 +408,7 @@ export function buildRules(deals, { now, flow = null, weeks = null, worked = new
     });
   }
   // flow — the current calendar week; weeks — finished weeks by their Monday (ISO), kept between collections
-  return { pipeline, updatedAt: new Date(now).toISOString(), flow, weeks, stages, items };
+  return { pipeline, updatedAt: new Date(now).toISOString(), flow, weeks, stages, items, ...(plan ? { plan } : {}) };
 }
 
 // Stage history rows → per checked stage: deals that arrived since `since`, and where deals went when they left it
