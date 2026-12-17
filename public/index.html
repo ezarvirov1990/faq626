@@ -149,6 +149,7 @@ h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em
 .plan-head { padding: 10px 16px; background: var(--bg); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line); }
 .mgr.zero { cursor: default; }
 .mgr.zero:hover { border-color: var(--line); }
+#mgrs .mgr.zero { cursor: pointer; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin-top: 10px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -440,7 +441,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { ruleStage: null, week: "cur", convOpen: false, bucket: "today", showAll: false, snap: null, hints: {}, undeliv: null, status: null, loadError: null, view: "leads", grp: "", pipe: 27, lmode: "silent", nperiod: "week", dmode: "rules", onlyWait: false, manager: null, activity: null, feedLimit: 200, feedDay: null, pastFeed: {}, me: null, planOpen: null };
+  const state = { ruleStage: null, week: "cur", convOpen: false, bucket: "today", showAll: false, snap: null, hints: {}, undeliv: null, status: null, loadError: null, view: "leads", grp: "", pipe: 27, lmode: "silent", nperiod: "week", dmode: "rules", onlyWait: false, manager: null, activity: null, feedLimit: 200, feedDay: null, pastFeed: {}, me: null, peek: null, planOpen: null };
   try {
     const s = JSON.parse(localStorage.getItem("ldash") || "{}");
     // «Сделки» open on «В2С Продажа» unless another pipeline was picked
@@ -1394,9 +1395,11 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     document.querySelector(".stats").classList.add("rules");
     $("note").textContent = NOTE_PLAN;
     const list = $("list"); list.replaceChildren();
-    const m = snap.managers.find((x) => x.id === state.me);
-    const all = el("a", { href: "#plan", text: "Все списки и команда" });
-    all.addEventListener("click", (e) => { e.preventDefault(); state.view = "plan"; state.manager = null; history.replaceState(null, "", location.pathname); save(); render(); });
+    // opened from a card on «План на день» (state.peek) or the manager's own pick (state.me)
+    const peek = state.peek;
+    const m = snap.managers.find((x) => x.id === (peek || state.me));
+    const all = el("a", { href: "#plan", text: peek ? "← План на день" : "Все списки и команда" });
+    all.addEventListener("click", (e) => { e.preventDefault(); state.view = "plan"; state.peek = null; state.manager = null; state.planOpen = null; history.replaceState(null, "", location.pathname); save(); render(); window.scrollTo({ top: 0 }); });
     if (!m) {
       $("title").textContent = "Мой день";
       $("sub").textContent = "Выберите себя — дашборд запомнит выбор в этом браузере";
@@ -1425,7 +1428,10 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     document.querySelector(".stats").classList.toggle("me-urg", p.urgent > 0);
     const change = el("a", { href: "#me", text: "Это не я — выбрать другого" });
     change.addEventListener("click", (e) => { e.preventDefault(); state.me = null; saveMe(); render(); });
-    list.append(el("div", { class: "group" }, ...planSteps(m, p)), el("p", { class: "me-links" }, all, el("span", { text: " · " }), change));
+    const links = () => el("p", { class: "me-links" }, all.cloneNode(true), ...(peek ? [el("span", { text: " · личная ссылка менеджера: …/#me/" + m.id })] : [el("span", { text: " · " }), change]));
+    const top = links(), bottom = links();
+    for (const l of [top, bottom]) l.firstChild.addEventListener("click", (e) => { e.preventDefault(); state.view = "plan"; state.peek = null; state.manager = null; state.planOpen = null; save(); render(); window.scrollTo({ top: 0 }); });
+    list.append(...(peek ? [top] : []), el("div", { class: "group" }, ...planSteps(m, p)), bottom);
   }
   function renderPlan(snap, managers, mgrById, inGrp, now) {
     const ctx = planCtx(snap, now);
@@ -1449,33 +1455,16 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       const p = plans.get(m.id);
       const step = (s, i) => el("div", { class: "pstep" + (!s.n ? " done" : s.urgent ? " urg" : "") }, el("i", { text: String(i + 1) }), el("span", { text: s.short }),
         el("b", { text: s.n ? String(s.n) : "✓" }, s.urgent && s.urgent < s.n ? el("small", { text: " (" + s.urgent + ")" }) : null));
-      const card = el("button", { type: "button", class: "mgr" + (p.left ? "" : " zero"), "aria-pressed": String(state.manager === m.id), title: "Показать план менеджера" },
+      const card = el("button", { type: "button", class: "mgr" + (p.left ? "" : " zero"), title: "Открыть день менеджера" },
         el("div", { class: "mgr-top" },
           el("div", {}, el("div", { class: "mgr-name", text: m.name }), el("div", { class: "mgr-grp", text: grpName(m.group) })),
           el("div", { class: "mgr-count", title: "Сколько пунктов из " + PLAN_N + " ещё не закрыто" }, String(p.left), el("small", { text: " / " + PLAN_N }))),
         ...p.steps.map(step),
         el("div", { class: "mgr-meta" }, el("span", { text: "Срочно" }), el("span", { class: p.urgent ? "wait" : "ok", text: String(p.urgent) })));
-      card.addEventListener("click", () => {
-        state.manager = state.manager === m.id ? null : m.id;
-        state.planOpen = null;
-        render();
-        if (state.manager) $("list").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-      });
+      card.addEventListener("click", () => { state.view = "me"; state.peek = m.id; state.planOpen = null; render(); window.scrollTo({ top: 0 }); });
       box.append(card);
     }
-    const list = $("list"); list.replaceChildren();
-    if (!state.manager) {
-      list.append(el("div", { class: "empty", text: "Нажмите на менеджера, чтобы увидеть его план на день с карточками." }));
-      return;
-    }
-    const m = mgrById.get(state.manager), p = plans.get(m.id);
-    const close = el("button", { type: "button", class: "close", text: "Свернуть" });
-    close.addEventListener("click", () => { state.manager = null; render(); });
-    list.append(el("h2", { text: "План на день · " + m.name }), el("div", { class: "group" },
-      el("div", { class: "group-head" },
-        el("div", {}, el("b", { text: m.name }), el("span", { text: "  " + (p.left ? "не закрыто пунктов: " + p.left + " из " + PLAN_N + (p.urgent ? " · срочно " + p.urgent : "") : "все пункты закрыты") + " · " + grpName(m.group) + " · личная ссылка …/#me/" + m.id })),
-        close),
-      ...planSteps(m, p)));
+    $("list").replaceChildren(el("div", { class: "empty", text: "Нажмите на менеджера, чтобы открыть его день: пункты по порядку с карточками." }));
   }
 
   function render() {
@@ -1488,6 +1477,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     $("tabs").hidden = false; $("grp").closest(".toolbar").hidden = false; $("mgrs").closest("section").hidden = false;
     document.querySelector(".stats").hidden = false; document.querySelector(".stats").classList.remove("me-urg");
     if (isMe) return renderMe(snap, Date.now());
+    state.peek = null;
     if (!isFeed && !isPlan && (state.view === "tasks" ? !snap.tasks : !snap.views[state.view])) state.view = Object.keys(snap.views)[0];
     // The upsell group is on «Сделки» and «Лента событий»; the pipeline switcher — on «Сделки» only
     const isDeals = !isFeed && state.view === "deals";
@@ -1563,12 +1553,6 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       const b = el("button", { type: "button", role: "tab", "aria-selected": String(isPlan), title: "Что сделать сегодня, по порядку" },
         el("span", { text: "План на день" }));
       b.addEventListener("click", () => { state.view = "plan"; state.manager = null; save(); render(); });
-      tabs.append(b);
-    }
-    {
-      const b = el("button", { type: "button", role: "tab", "aria-selected": "false", title: "План одного менеджера с карточками — окно менеджера" },
-        el("span", { text: "Мой день" }));
-      b.addEventListener("click", () => { state.view = "me"; state.manager = null; render(); window.scrollTo({ top: 0 }); });
       tabs.append(b);
     }
     for (const [key, v] of Object.entries(snap.views)) {
