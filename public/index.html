@@ -1498,7 +1498,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const dayName = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Moscow" }).format(new Date(d + "T12:00:00+03:00"));
     $("title").textContent = "Итог дня · " + dayName;
     $("sub").textContent = "Что было в плане утром и что осталось к 23:59 МСК · план выполнен, когда во всех 6 пунктах 0";
-    $("note").textContent = "«Утро» — первый подсчёт после начала смены менеджера (НСК — 10:00 по Новосибирску), «вечер» — последний подсчёт до 23:59 МСК. Пункты те же, что в «Плане на день». «Закрыто из утренних» — сколько карточек, стоявших в плане утром, к вечеру из него ушли; «новых» — сколько появилось за день. «Не работали» — за день ни одного звонка и сообщения (выходной, отпуск, больничный).";
+    $("note").textContent = "«Утро» — первый подсчёт после начала смены менеджера (НСК — 10:00 по Новосибирску), «вечер» — последний подсчёт до 23:59 МСК. Пункты те же, что в «Плане на день». «Закрыто из утренних» — сколько карточек, стоявших в плане утром, к вечеру из него ушли; «новых» — сколько появилось за день. «Не работали» — за день ни одного звонка и сообщения (выходной, отпуск, больничный). В пункте «Новые лиды» к вечеру считаются и нормы регламента, срок которых был в этот день и которые не выполнены: из плана такой лид уходит в 20:00, но норма остаётся невыполненной.";
     // today's freshness and tab counters don't describe a past day
     const fresh = $("fresh"); fresh.className = "fresh"; fresh.textContent = "Итог на 23:59 МСК"; fresh.title = "";
     for (const c of document.querySelectorAll("#tabs .cnt")) c.hidden = true;
@@ -1513,7 +1513,22 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       list.append(msg);
       return;
     }
-    const all = Object.entries(D.managers).map(([id, m]) => ({ id: Number(id), ...m })).filter((m) => inGrp(m) && m.summary.left !== null);
+    // Reglament norms whose deadline fell on this day and were missed: a missed lead drops out of step 2 at the
+    // deadline, so without this the step reads «✓» (user, 18.12.2026 — Радченко: plan green, «Регламент» 3 misses)
+    const dStart = Date.parse(d + "T00:00:00+03:00");
+    const missOf = new Map();
+    if (state.reglament) for (const x of state.reglament.leads) if (x.state === "miss" && x.end && mskDay(Date.parse(x.end)) === dStart) {
+      if (!missOf.has(x.managerId)) missOf.set(x.managerId, []);
+      missOf.get(x.managerId).push(x);
+    }
+    const withMiss = (id, m) => {
+      const miss = missOf.get(id) || [];
+      if (!miss.length) return { id, ...m, miss };
+      const steps = m.summary.steps.map((x, i) => (i === 1 ? { ...x, evening: (x.evening || 0) + miss.length, miss: miss.length } : x));
+      const summary = { ...m.summary, steps, left: steps.filter((x) => x.evening).length, eveningTotal: m.summary.eveningTotal + miss.length };
+      return { id, ...m, summary, miss };
+    };
+    const all = Object.entries(D.managers).map(([id, m]) => withMiss(Number(id), m)).filter((m) => inGrp(m) && m.summary.left !== null);
     const worked = (m) => !m.done || m.done.calls + m.done.msgs > 0;
     const off = all.filter((m) => !worked(m));
     const rows = all.filter(worked);
@@ -1528,9 +1543,10 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     $("s-wait-l").textContent = "карточек осталось в планах к 23:59";
     $("s-week").textContent = S((m) => m.summary.closed) + " из " + S((m) => m.summary.morningTotal);
     $("s-crit-l").textContent = "утренних карточек закрыто за день";
-    $("s-mgr").textContent = urgN;
-    $("s-mgr-l").textContent = "срочных осталось к 23:59";
-    if (urgN) stats[3].classList.add("crit");
+    const missN = S((m) => m.miss.length);
+    $("s-mgr").textContent = missN;
+    $("s-mgr-l").textContent = "норм регламента не выполнено" + (urgN ? " · срочных карточек осталось " + urgN : "");
+    if (missN || urgN) stats[3].classList.add("crit");
     if (state.manager && !rows.some((m) => m.id === state.manager && m.summary.left)) state.manager = null;
     // who closed the plan — one line; who didn't work — another; cards only for those with leftovers, worst first
     const done = rows.filter((m) => m.summary.left === 0).sort((a, b) => a.name.localeCompare(b.name, "ru"));
@@ -1545,15 +1561,16 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
         const idle = !x.morning && !x.evening;
         return el("div", { class: "pstep" + (idle ? " idle" : !x.evening ? " done" : x.urgent ? " urg" : "") }, el("i", { text: String(i + 1) }), el("span", { text: PLAN_SHORT[i] }),
           idle ? el("b", { text: "—" }) : el("b", {}, el("small", { class: "pmorning", text: (x.morning === null ? "—" : x.morning) + " → " }), x.evening ? String(x.evening) : "✓",
-            x.urgent ? el("small", { class: "purg", text: " (" + x.urgent + " срочн.)" }) : null));
+            x.miss ? null : x.urgent ? el("small", { class: "purg", text: " (" + x.urgent + " срочн.)" }) : null));
       };
-      const label = m.name + ": план не выполнен, не закрыто " + s.left + " из " + PLAN_N + " пунктов, осталось " + s.eveningTotal + " карточек" + (urg ? ", срочных " + urg : "") + ", закрыто " + s.closed + " из " + s.morningTotal + " утренних";
+      const label = m.name + ": план не выполнен, не закрыто " + s.left + " из " + PLAN_N + " пунктов, осталось " + s.eveningTotal + " карточек" + (m.miss.length ? ", норм регламента не выполнено " + m.miss.length : "") + (urg ? ", срочных " + urg : "") + ", закрыто " + s.closed + " из " + s.morningTotal + " утренних";
       const card = el("button", { type: "button", class: "mgr", "aria-pressed": String(state.manager === m.id), "aria-label": label, "data-mid": String(m.id), title: "Что осталось в плане" },
         el("div", { class: "mgr-top" },
           el("div", {}, el("div", { class: "mgr-name", text: m.name }), el("div", { class: "mgr-grp", text: grpName(m.group) }))),
         el("div", { class: "verdict" }, "Не закрыто ", el("b", { text: String(s.left) }), " из " + PLAN_N + " пунктов"),
         el("div", { class: "pstep phead" }, el("i"), el("span", { text: "пункт" }), el("b", { text: "утро → вечер" })),
         ...s.steps.map(step),
+        m.miss.length ? el("div", { class: "mgr-meta" }, el("span", { text: "Регламент не выполнен" }), el("span", { class: "wait", text: m.miss.length + " " + plural(m.miss.length, ["лид", "лида", "лидов"]) })) : null,
         el("div", { class: "mgr-meta" }, el("span", { text: "Закрыто из утренних" }), el("span", { text: s.closed + " из " + s.morningTotal })),
         el("div", { class: "mgr-meta" }, el("span", { text: "Новых за день" }), el("span", { text: String(s.added) })),
         el("div", { class: "mgr-meta" }, el("span", { text: "Звонков / сообщений" }), el("span", { text: m.done ? m.done.calls + " / " + m.done.msgs : "—" })));
@@ -1571,12 +1588,15 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const close = el("button", { type: "button", class: "close", text: "Скрыть" });
     close.addEventListener("click", () => { const id = m.id; state.manager = null; render(); const c = document.querySelector('#mgrs [data-mid="' + id + '"]'); if (c) c.focus(); });
     const closedSteps = [];
-    const steps = (m.left || []).map((x, i) => {
+    const steps = (m.left || []).map((x0, i) => {
+      const miss = i === 1 ? m.miss : [];
+      const x = miss.length ? { keys: [...x0.keys, ...miss.map((l) => "lead:" + l.id)], urgent: x0.urgent } : x0;
+      const missNote = new Map(miss.map((l) => ["lead:" + l.id, "регламент не выполнен: не хватило " + lacks(l)]));
       if (!x.keys.length) { closedSteps.push(PLAN_SHORT[i]); return null; }
       const head = el("div", { class: "plan-row" }, el("i", { text: String(i + 1) }), el("div", { class: "what", text: PLAN_SHORT[i] }),
-        el("div", { class: "num" + (x.urgent.length ? " urg" : ""), text: String(x.keys.length) }, x.urgent.length ? el("small", { text: " · срочно " + x.urgent.length }) : null), el("span", {}));
+        el("div", { class: "num" + (x.urgent.length || miss.length ? " urg" : ""), text: String(x.keys.length) }, miss.length ? el("small", { text: " · не выполнено " + miss.length }) : x.urgent.length ? el("small", { text: " · срочно " + x.urgent.length }) : null), el("span", {}));
       const urg = new Set(x.urgent);
-      const items = x.keys.map((k) => { const [entity, id] = k.split(":"); return el("div", { class: "pi" + (urg.has(k) ? " urg" : "") }, card({ entity, id }), el("span", { class: "pi-note", text: urg.has(k) ? "срочное" : "" })); });
+      const items = x.keys.map((k) => { const [entity, id] = k.split(":"); const bad = urg.has(k) || missNote.has(k); return el("div", { class: "pi" + (bad ? " urg" : "") }, card({ entity, id }), el("span", { class: "pi-note", text: missNote.get(k) || (urg.has(k) ? "срочное" : "") })); });
       return el("div", { class: "plan-step" }, head, el("div", { class: "plan-items" }, ...items));
     }).filter(Boolean);
     const at = (s) => (s ? hhmm.format(new Date(s)) : "—");
