@@ -13,6 +13,16 @@ const OUTGOING_MARK = /^\s*=+\s*Исходящее сообщение/;
 // Служебные пометки Wazzup: сообщение не доставлено (лимит «Маркетинг», 24-часовая сессия, спам…),
 // клиент изменил/удалил сообщение, пропущенный звонок. Не касание и не входящее от клиента.
 const WAZZUP_SYSTEM_MARK = "=== SYSTEM WZ ===";
+// Client messages that ask nothing (user, 18.12.2026, deal 909384): Wazzup's stub for content it can't show
+// (a reaction, sticker, poll), «спасибо / ок / хорошо», Instagram «mentioned you in a story». They don't make
+// the client «wait for an answer»; a later real message does.
+const WAZZUP_STUB = /^\s*Вам что-то прислали\. Такой формат сообщений пока не поддерживается/i;
+const THANKS = /^(\s*(спасибо|спасибочки|спасмбо|спс|благодарю|ок|окей|ok|okay|хорошо|понятно|ясно|отлично|принято)[\s!.,)(:❤️🙏👍😊]*)+$/iu;
+const STORY = /^\s*(you )?mentioned (you )?in (the|their|your) story\s*$/i;
+export function notARequest(text) {
+  const t = String(text || "").trim();
+  return WAZZUP_STUB.test(t) || THANKS.test(t) || STORY.test(t);
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Lead stages run by automation (warm-up chain, the AI agent writes, the robot calls) — managers don't work them,
 // so they are left out of «Без касаний 24 часа» and its open counts (user's request 09.11.2026):
@@ -346,7 +356,7 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
         const t = Date.parse(x.date);
         // Wazzup пишет наши исходящие (с телефона, из WhatsApp) от имени клиента с такой пометкой
         const outgoing = OUTGOING_MARK.test(x.text || "");
-        if (isClient.get(String(x.author_id)) && !outgoing) client = Math.max(client, t);
+        if (isClient.get(String(x.author_id)) && !outgoing) { if (!notARequest(x.text)) client = Math.max(client, t); }
         else { ours = Math.max(ours, t); oursTimes.push(t); }
       }
     }

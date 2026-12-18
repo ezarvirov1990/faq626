@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDealPipelines, skipStageIds, mergeDealPipelines, silenceStart, waitingAfter, loadConfig, inWorkLead } from "./collector.js";
+import { parseDealPipelines, skipStageIds, mergeDealPipelines, silenceStart, waitingAfter, loadConfig, inWorkLead, notARequest } from "./collector.js";
 
 test("client waits: a connected call answers, a failed outgoing call is only an attempt", () => {
   const wrote = Date.parse("2026-10-01T09:00:00+03:00");
@@ -116,4 +116,11 @@ test("inWorkLead: last outgoing call, stage entry time, phone", () => {
   assert.equal(r.lastCall, null);
   assert.equal(r.moved, "2026-12-01T07:00:00.000Z");
   assert.equal(r.hasPhone, false);
+});
+
+test("notARequest: Wazzup stub, thanks and story mentions don't make the client wait", () => {
+  for (const t of ["Вам что-то прислали. Такой формат сообщений пока не поддерживается. Попросите собеседника отправить информацию", "Спасибо", "Хорошо, спасибо", "Спасмбо!", "ок 👍", "You mentioned in the story"])
+    assert.equal(notARequest(t), true, t);
+  for (const t of ["Спасибо, а сколько стоит?", "Я с другого номера оплачиваю", "Да", "Жду", "Спасибо, да, конечно", "не звоните мне"])
+    assert.equal(notARequest(t), false, t);
 });
