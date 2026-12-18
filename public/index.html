@@ -115,12 +115,25 @@ h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em
 .mgr.zero .mgr-count { color: var(--ok); }
 /* «План на день»: numbered steps on manager cards and in the manager's checklist */
 .pstep { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; font-size: 12px; color: var(--muted); align-items: baseline; }
-.pstep i { font: 500 11px var(--mono); font-style: normal; color: var(--muted); }
+.pstep i { font: 500 12px var(--mono); font-style: normal; color: var(--muted); }
 .pstep b { font: 600 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
 .pstep.urg b { color: var(--crit); }
 .pstep b small { font-weight: 500; color: var(--crit); }
 .pstep.done b { color: var(--ok); font-weight: 500; }
 .pstep.week b { color: var(--ink); font-weight: 500; }
+.pstep b small.pmorning { font: 500 12px var(--mono); color: var(--muted); }
+.pstep b small.purg { font: 500 12px var(--mono); color: var(--crit); }
+.pstep.phead { font-size: 12px; }
+.pstep.phead b { font: 400 12px var(--font); color: var(--muted); }
+.pstep.idle, .pstep.idle b { color: var(--muted); font-weight: 400; opacity: .7; }
+.verdict { justify-self: start; font-size: 13px; color: var(--crit); background: var(--crit-soft); border-radius: 6px; padding: 4px 10px; margin: 2px 0 4px; }
+.verdict b { font: 600 16px/1 var(--mono); }
+.stat.ok b { color: var(--ok); }
+.past-lines { grid-column: 1 / -1; display: grid; gap: 6px; }
+.past-line { margin: 0; font-size: 14px; color: var(--muted); }
+.past-line b { color: var(--ink); font-weight: 600; }
+.past-line.ok b { color: var(--ok); }
+#past-left:focus { outline: none; }
 .psep { border-top: 1px dashed var(--line); margin: 2px 0; }
 .plan-row { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 6px 14px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .plan-row:last-child { border-bottom: 0; }
@@ -188,6 +201,7 @@ table.hinted { min-width: 1000px; }
 table.hinted th:nth-child(1) { width: 108px; } table.hinted th:nth-child(2) { width: 130px; } table.hinted th:nth-child(3) { width: 110px; } table.hinted th:nth-child(4) { width: 150px; } table.hinted th:nth-child(5) { width: auto; } table.hinted th:nth-child(6) { width: 185px; }
 .hint { display: grid; gap: 3px; font-size: 13px; line-height: 1.4; }
 .hint b { font-weight: 600; }
+.hint .ok { color: var(--ok); }
 .hint-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .chip.stale { border-color: var(--warn); color: var(--warn); font-weight: 600; }
 [hidden] { display: none !important; }
@@ -447,7 +461,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { ruleStage: null, week: "cur", convOpen: false, bucket: "today", showAll: false, snap: null, hints: {}, undeliv: null, status: null, loadError: null, view: "leads", grp: "", pipe: 27, lmode: "silent", nperiod: "week", dmode: "rules", onlyWait: false, manager: null, activity: null, feedLimit: 200, feedDay: null, pastFeed: {}, me: null, peek: null, planOpen: null };
+  const state = { ruleStage: null, week: "cur", convOpen: false, bucket: "today", showAll: false, snap: null, hints: {}, undeliv: null, status: null, loadError: null, view: "leads", grp: "", pipe: 27, lmode: "silent", nperiod: "week", dmode: "rules", onlyWait: false, manager: null, activity: null, feedLimit: 200, feedDay: null, pastFeed: {}, me: null, peek: null, planOpen: null, planDay: null, planDays: null, pastPlan: {} };
   try {
     const s = JSON.parse(localStorage.getItem("ldash") || "{}");
     // «Сделки» open on «В2С Продажа» unless another pipeline was picked
@@ -476,6 +490,8 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
   // a manager's day opened from «План на день» has its own history entry (#plan/<id>) so the browser's Back returns
   const peekLink = /^#plan\/(\d+)$/.exec(location.hash);
   if (peekLink) { state.view = "me"; state.peek = Number(peekLink[1]); }
+  const planDayLink = /^#plan@(\d{4}-\d{2}-\d{2})$/.exec(location.hash);
+  if (planDayLink) { state.view = "plan"; state.planDay = planDayLink[1]; }
   function backToPlan() { state.view = "plan"; state.peek = null; state.manager = null; state.planOpen = null; if (location.hash !== "#plan") history.replaceState(null, "", "#plan"); save(); render(); window.scrollTo({ top: 0 }); }
   window.addEventListener("popstate", () => {
     const pk = /^#plan\/(\d+)$/.exec(location.hash);
@@ -1307,8 +1323,14 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       const w = (now - Date.parse(x.since)) / HOUR;
       put(chats, "lead", x.id, "ждёт ответа " + (w < 1 ? Math.max(1, Math.round(w * 60)) + " мин" : dur(w)) + (x.attemptAt ? " · звонили " + fmt.format(new Date(x.attemptAt)) + ", не дозвонились" : ""), w > 1, "Клиент ждёт ответа");
     }
-    if (state.undeliv) for (const x of state.undeliv.items.filter((x) => own(x) && Date.parse(x.at) >= mskDay(now))) {
-      put(chats, x.entity, x.id, "не доставлено в " + hhmm.format(new Date(x.at)) + " · " + (x.hint || x.reason || ""), false, "Ошибка отправки");
+    // «В2С Продажа» deals where the client wrote last (views.deals.waiting, user 18.12.2026: chats on deals were missing)
+    for (const x of ((snap.views.deals || {}).waiting || []).filter(own).sort((a, b) => Date.parse(a.since) - Date.parse(b.since))) {
+      const w = (now - Date.parse(x.since)) / HOUR;
+      put(chats, "deal", x.id, "ждёт ответа " + (w < 1 ? Math.max(1, Math.round(w * 60)) + " мин" : dur(w)) + (x.attemptAt ? " · звонили " + fmt.format(new Date(x.attemptAt)) + ", не дозвонились" : ""), w > 1, "Клиент ждёт ответа");
+    }
+    // a failed send leaves the plan once the manager called the client after it (calledAt)
+    if (state.undeliv) for (const x of state.undeliv.items.filter((x) => own(x) && Date.parse(x.at) >= mskDay(now) && !x.calledAt)) {
+      put(chats, x.entity, x.id, "не доставлено в " + hhmm.format(new Date(x.at)) + " · " + (x.callOnly ? "написать нельзя — позвоните" : x.hint || x.reason || ""), false, "Ошибка отправки");
     }
     // 2 — new leads' norm due today
     const norm = [];
@@ -1323,7 +1345,8 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const pay = [];
     for (const x of deals.filter((x) => x.stage === "ready" || x.stage === "push")) {
       const pd = x.payDate !== undefined ? x.payDate : null;
-      const bad = rules.plan ? !pd || localDay(Date.parse(pd), 3) < mskDay(now) : (x.rules || []).some((r) => r.code === "paydate");
+      // an open task due today or later covers a past or empty pay date (user, 18.12.2026, deal 913412)
+      const bad = rules.plan ? (!pd || localDay(Date.parse(pd), 3) < mskDay(now)) && !x.taskAhead : (x.rules || []).some((r) => r.code === "paydate");
       if (bad) put(pay, "deal", x.id, STAGE_RU[x.stage] + " · " + (pd ? "дата оплаты " + dayFmt.format(new Date(pd)) + " прошла" : "нет даты оплаты"), hour >= 11, null);
     }
     // overdue (oldest first), then today's, then deals with no task
@@ -1460,7 +1483,111 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     if (!peek) for (const l of [top, bottom]) l.firstChild.addEventListener("click", (e) => { e.preventDefault(); backToPlan(); });
     list.append(el("div", { class: "group" }, ...planSteps(m, p)), bottom);
   }
+  // A past day of «План на день»: per manager the six steps morning (shift start) → evening (23:59 MSK).
+  // After an Impeccable critique (18.12.2026): worst first, done managers in one line, no-work days listed apart,
+  // the verdict spelled out («не закрыто N из 6»), the leftovers open with a scroll and focus, the day in the hash.
+  const PLAN_SHORT = ["Ответить в чатах", "Новые лиды", "Даты оплаты", "Задачи", "Без касаний 24 ч", "Не звонили за день"];
+  function loadPlanDay(d, force) {
+    if (!d || (state.pastPlan[d] && !force)) return;
+    state.pastPlan[d] = { loading: true };
+    fetch("api/plan?day=" + d, { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => { state.pastPlan[d] = j; })
+      .catch(() => { state.pastPlan[d] = { failed: true }; }).then(render);
+  }
+  function renderPlanPast(snap, inGrp) {
+    const d = state.planDay, D = state.pastPlan[d] || { loading: true };
+    const dayName = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Moscow" }).format(new Date(d + "T12:00:00+03:00"));
+    $("title").textContent = "Итог дня · " + dayName;
+    $("sub").textContent = "Что было в плане утром и что осталось к 23:59 МСК · план выполнен, когда во всех 6 пунктах 0";
+    $("note").textContent = "«Утро» — первый подсчёт после начала смены менеджера (НСК — 10:00 по Новосибирску), «вечер» — последний подсчёт до 23:59 МСК. Пункты те же, что в «Плане на день». «Закрыто из утренних» — сколько карточек, стоявших в плане утром, к вечеру из него ушли; «новых» — сколько появилось за день. «Не работали» — за день ни одного звонка и сообщения (выходной, отпуск, больничный).";
+    // today's freshness and tab counters don't describe a past day
+    const fresh = $("fresh"); fresh.className = "fresh"; fresh.textContent = "Итог на 23:59 МСК"; fresh.title = "";
+    for (const c of document.querySelectorAll("#tabs .cnt")) c.hidden = true;
+    const box = $("mgrs"); box.replaceChildren();
+    const list = $("list"); list.replaceChildren();
+    const stats = [...document.querySelectorAll(".stats .stat")];
+    for (const s of stats) s.className = "stat";
+    for (const id of ["s-total", "s-wait", "s-week", "s-mgr"]) $(id).textContent = "—";
+    if (D.loading || D.failed) {
+      const msg = el("div", { class: "empty" }, D.failed ? "Не удалось загрузить итог дня. " : "Загружаю итог дня…");
+      if (D.failed) { const again = el("button", { type: "button", class: "close", text: "Повторить" }); again.addEventListener("click", () => loadPlanDay(d, true)); msg.append(again); }
+      list.append(msg);
+      return;
+    }
+    const all = Object.entries(D.managers).map(([id, m]) => ({ id: Number(id), ...m })).filter((m) => inGrp(m) && m.summary.left !== null);
+    const worked = (m) => !m.done || m.done.calls + m.done.msgs > 0;
+    const off = all.filter((m) => !worked(m));
+    const rows = all.filter(worked);
+    const urgentOf = (m) => m.summary.steps.reduce((a, s) => a + s.urgent, 0);
+    const S = (f) => rows.reduce((a, m) => a + (f(m) || 0), 0);
+    const doneN = rows.filter((m) => m.summary.left === 0).length;
+    $("s-total").textContent = doneN + " из " + rows.length;
+    $("s-total-l").textContent = "выполнили план (все 6 пунктов в 0)";
+    if (rows.length && doneN === rows.length) stats[0].classList.add("ok");
+    const leftN = S((m) => m.summary.eveningTotal), urgN = S(urgentOf);
+    $("s-wait").textContent = leftN;
+    $("s-wait-l").textContent = "карточек осталось в планах к 23:59";
+    $("s-week").textContent = S((m) => m.summary.closed) + " из " + S((m) => m.summary.morningTotal);
+    $("s-crit-l").textContent = "утренних карточек закрыто за день";
+    $("s-mgr").textContent = urgN;
+    $("s-mgr-l").textContent = "срочных осталось к 23:59";
+    if (urgN) stats[3].classList.add("crit");
+    if (state.manager && !rows.some((m) => m.id === state.manager && m.summary.left)) state.manager = null;
+    // who closed the plan — one line; who didn't work — another; cards only for those with leftovers, worst first
+    const done = rows.filter((m) => m.summary.left === 0).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+    const open = rows.filter((m) => m.summary.left > 0).sort((a, b) => b.summary.left - a.summary.left || urgentOf(b) - urgentOf(a) || b.summary.eveningTotal - a.summary.eveningTotal || a.name.localeCompare(b.name, "ru"));
+    const lines = [];
+    if (done.length) lines.push(el("p", { class: "past-line ok" }, el("b", { text: "✓ Выполнили план: " }), done.map((m) => m.name + " (закрыто " + m.summary.closed + " из " + m.summary.morningTotal + ")").join(", ")));
+    if (off.length) lines.push(el("p", { class: "past-line" }, el("b", { text: "Не работали: " }), off.map((m) => m.name).join(", ")));
+    if (lines.length) box.append(el("div", { class: "past-lines" }, ...lines));
+    for (const m of open) {
+      const s = m.summary, urg = urgentOf(m);
+      const step = (x, i) => {
+        const idle = !x.morning && !x.evening;
+        return el("div", { class: "pstep" + (idle ? " idle" : !x.evening ? " done" : x.urgent ? " urg" : "") }, el("i", { text: String(i + 1) }), el("span", { text: PLAN_SHORT[i] }),
+          idle ? el("b", { text: "—" }) : el("b", {}, el("small", { class: "pmorning", text: (x.morning === null ? "—" : x.morning) + " → " }), x.evening ? String(x.evening) : "✓",
+            x.urgent ? el("small", { class: "purg", text: " (" + x.urgent + " срочн.)" }) : null));
+      };
+      const label = m.name + ": план не выполнен, не закрыто " + s.left + " из " + PLAN_N + " пунктов, осталось " + s.eveningTotal + " карточек" + (urg ? ", срочных " + urg : "") + ", закрыто " + s.closed + " из " + s.morningTotal + " утренних";
+      const card = el("button", { type: "button", class: "mgr", "aria-pressed": String(state.manager === m.id), "aria-label": label, "data-mid": String(m.id), title: "Что осталось в плане" },
+        el("div", { class: "mgr-top" },
+          el("div", {}, el("div", { class: "mgr-name", text: m.name }), el("div", { class: "mgr-grp", text: grpName(m.group) }))),
+        el("div", { class: "verdict" }, "Не закрыто ", el("b", { text: String(s.left) }), " из " + PLAN_N + " пунктов"),
+        el("div", { class: "pstep phead" }, el("i"), el("span", { text: "пункт" }), el("b", { text: "утро → вечер" })),
+        ...s.steps.map(step),
+        el("div", { class: "mgr-meta" }, el("span", { text: "Закрыто из утренних" }), el("span", { text: s.closed + " из " + s.morningTotal })),
+        el("div", { class: "mgr-meta" }, el("span", { text: "Новых за день" }), el("span", { text: String(s.added) })),
+        el("div", { class: "mgr-meta" }, el("span", { text: "Звонков / сообщений" }), el("span", { text: m.done ? m.done.calls + " / " + m.done.msgs : "—" })));
+      card.addEventListener("click", () => {
+        const was = state.manager === m.id;
+        state.manager = was ? null : m.id; render();
+        if (was) { const c = document.querySelector('#mgrs [data-mid="' + m.id + '"]'); if (c) c.focus(); return; }
+        const h = $("past-left"); if (h) { h.scrollIntoView({ behavior: "smooth", block: "start" }); h.focus({ preventScroll: true }); }
+      });
+      box.append(card);
+    }
+    if (!rows.length) { list.append(el("div", { class: "empty", text: "За этот день никто не работал или итога нет." })); return; }
+    const m = open.find((x) => x.id === state.manager);
+    if (!m) { list.append(el("div", { class: "empty", text: open.length ? "Нажмите на менеджера, чтобы увидеть, какие карточки остались в плане к концу дня." : "Все, кто работал, выполнили план." })); return; }
+    const close = el("button", { type: "button", class: "close", text: "Скрыть" });
+    close.addEventListener("click", () => { const id = m.id; state.manager = null; render(); const c = document.querySelector('#mgrs [data-mid="' + id + '"]'); if (c) c.focus(); });
+    const closedSteps = [];
+    const steps = (m.left || []).map((x, i) => {
+      if (!x.keys.length) { closedSteps.push(PLAN_SHORT[i]); return null; }
+      const head = el("div", { class: "plan-row" }, el("i", { text: String(i + 1) }), el("div", { class: "what", text: PLAN_SHORT[i] }),
+        el("div", { class: "num" + (x.urgent.length ? " urg" : ""), text: String(x.keys.length) }, x.urgent.length ? el("small", { text: " · срочно " + x.urgent.length }) : null), el("span", {}));
+      const urg = new Set(x.urgent);
+      const items = x.keys.map((k) => { const [entity, id] = k.split(":"); return el("div", { class: "pi" + (urg.has(k) ? " urg" : "") }, card({ entity, id }), el("span", { class: "pi-note", text: urg.has(k) ? "срочное" : "" })); });
+      return el("div", { class: "plan-step" }, head, el("div", { class: "plan-items" }, ...items));
+    }).filter(Boolean);
+    const at = (s) => (s ? hhmm.format(new Date(s)) : "—");
+    list.append(el("h2", { id: "past-left", tabindex: "-1", text: "Осталось в плане к 23:59 · " + m.name }),
+      el("div", { class: "group" },
+        el("div", { class: "group-head" }, el("div", {}, el("b", { text: m.name }), el("span", { text: "  не закрыто " + m.summary.left + " из " + PLAN_N + " · утро — подсчёт в " + at(m.morningAt) + " МСК, вечер — в " + at(m.eveningAt) + " МСК" })), close),
+        ...steps,
+        ...(closedSteps.length ? [el("div", { class: "plan-row done" }, el("i", { text: "✓" }), el("div", { class: "what", text: "Закрыты: " + closedSteps.join(", ") }), el("span", {}), el("span", {}))] : [])));
+  }
   function renderPlan(snap, managers, mgrById, inGrp, now) {
+    if (state.planDay) return renderPlanPast(snap, inGrp);
     const ctx = planCtx(snap, now);
     const plans = new Map(managers.map((m) => [m.id, planOf(m, ctx)]));
     const sum = (f) => [...plans.values()].reduce((a, p) => a + f(p), 0);
@@ -1503,6 +1630,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
     const isPlan = state.view === "plan", isMe = state.view === "me";
     $("tabs").hidden = false; $("grp").closest(".toolbar").hidden = false; $("mgrs").closest("section").hidden = false;
     document.querySelector(".stats").hidden = false; document.querySelector(".stats").classList.remove("me-urg");
+    for (const s of document.querySelectorAll(".stats .stat")) { if (s.dataset.cls === undefined) s.dataset.cls = s.className; else s.className = s.dataset.cls; }
     if (isMe) return renderMe(snap, Date.now());
     state.peek = null;
     if ($("me-backbar")) $("me-backbar").hidden = true;
@@ -1569,6 +1697,29 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
       pb.hidden = false;
       pb.replaceChildren(...items);
     } else state.feedDay = null;
+    // «План на день»: today live, past days — how the day ended (saved by the server at 23:59 MSK, /api/plan)
+    if (isPlan) {
+      if (!state.planDays) {
+        state.planDays = [];
+        fetch("api/plan", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => { state.planDays = j.days || []; render(); }).catch(() => {});
+      }
+      const yesterday = new Date(Date.now() + 3 * HOUR - 24 * HOUR).toISOString().slice(0, 10);
+      const label = (d) => (d === yesterday ? "Вчера" : new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "Europe/Moscow" }).format(new Date(d + "T12:00:00+03:00")));
+      const pickDay = (d) => {
+        state.planDay = d; state.manager = null;
+        history.replaceState(null, "", d ? "#plan@" + d : "#plan");
+        loadPlanDay(d);
+        render();
+      };
+      const btn = (d, text) => { const b = el("button", { type: "button", "aria-pressed": String(state.planDay === d) }, text); b.addEventListener("click", () => pickDay(d)); return b; };
+      if (state.planDay) loadPlanDay(state.planDay);
+      const days = state.planDays.slice(0, 7);
+      const items = [btn(null, "Сегодня"), ...days.map((d) => btn(d, label(d)))];
+      if (!days.includes(yesterday)) items.splice(1, 0, el("button", { type: "button", disabled: "", title: "Итог дня сохраняется с 18.12.2026 — первый итог появится 19.12" }, "Вчера"));
+      pb.hidden = false;
+      pb.replaceChildren(...items);
+    } else state.planDay = null;
+    if (!(isPlan && state.planDay)) for (const c of document.querySelectorAll("#tabs .cnt")) c.hidden = false;
 
     // вкладки со счётчиками по текущим фильтрам; «Сделки» on «В2С Продажа» count «Работа с воронкой · Сегодня»
     // «Работа с воронкой» of the selected pipeline: «В2С Продажа» in views.deals.rules, others in rulesByPipe
@@ -1823,7 +1974,7 @@ html.glass .bar, html.glass .tabs .cnt { background: var(--line); }
         el("td", { class: "num" }, el("span", { class: "pill " + sev(x.hours), text: dur(x.hours) })),
         el("td", {}, fmt.format(new Date(x.at)) + (x.count > 1 ? " · не дошло " + x.count : ""),
           x.viaWazzup ? el("div", { class: "muted", title: "Отправлено из Wazzup, не из Битрикса: автор определён по подписи в тексте или это ответственный", text: "из Wazzup" }) : null),
-        el("td", {}, el("div", { class: "hint" }, el("div", {}, el("b", { text: "Что делать: " }), x.hint), el("div", { class: "muted", text: "Wazzup: " + x.reason }))),
+        el("td", {}, el("div", { class: "hint" }, el("div", {}, el("b", { text: "Что делать: " }), x.hint), x.calledAt ? el("div", { class: "ok", text: "✓ Звонили после сбоя в " + hhmm.format(new Date(x.calledAt)) + " МСК" }) : null, el("div", { class: "muted", text: "Wazzup: " + x.reason }))),
         el("td", {}, el("div", { class: "clip2 muted", title: x.text, text: x.text }))));
       list.append(el("h2", { text: "Ошибка отправки · " + m.name }), el("div", { class: "group" },
         el("div", { class: "group-head" },

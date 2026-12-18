@@ -138,6 +138,8 @@ export function stageRules(d, now) {
   const tasks = d.tasks || null;
   const dated = tasks ? tasks.filter((t) => Number.isFinite(t)) : [];
   const taskDue = dated.length ? Math.min(...dated) : null;
+  // an open task due today or later — on «Готов оплачивать» / «Дожимаем» it covers a past pay date (user, 18.12.2026, deal 913412)
+  const taskAhead = dated.some((t) => mskDay(t) >= today);
   if (tasks && !tasks.length) add("notask", "c", "Нет открытой задачи — поставить задачу с датой связи");
   if (taskDue !== null && mskDay(taskDue) < today && !attempts.some((t) => t >= dayStart(mskDay(taskDue)))) {
     add("taskdue", "w", `Срок задачи ${ddmm(taskDue)} прошёл — попытки связаться не было`);
@@ -169,8 +171,8 @@ export function stageRules(d, now) {
   }
   if (st.key === "ready") {
     if (over) add("over", "c", `На этапе ${days(full)} — больше 2`);
-    if (!d.payDate) add("paydate", "c", "Не указана «Дата Готов оплачивать»");
-    else if (mskDay(d.payDate) < today) add("paydate", "c", `Дата оплаты ${ddmm(d.payDate)} прошла — проверить оплату; не оплатил — в «Дожимаем»`);
+    if (!d.payDate && !taskAhead) add("paydate", "c", "Не указана «Дата Готов оплачивать»");
+    else if (d.payDate && mskDay(d.payDate) < today && !taskAhead) add("paydate", "c", `Дата оплаты ${ddmm(d.payDate)} прошла — проверить оплату; не оплатил — в «Дожимаем»`);
     if (d.payDate && mskDay(d.payDate) < today && !attemptDays.has(mskDay(d.payDate))) add("payday", "w", "В день оплаты не связались с клиентом");
   }
   if (st.key === "push") {
@@ -181,7 +183,7 @@ export function stageRules(d, now) {
     if (lastReply && now - lastReply > DAY) add("move", "w", "Клиент ответил — перевести в «Готов оплачивать» с новой датой или в «Выбран продукт»");
   }
   rules.sort((a, b) => (a.level === b.level ? 0 : a.level === "c" ? -1 : 1));
-  return { stage: st.key, daysOnStage: full, over, attempts: attemptDays.size, lastAttempt, lastReply, lastComment, hasTask: tasks ? tasks.length > 0 : null, taskDue, rules };
+  return { stage: st.key, daysOnStage: full, over, attempts: attemptDays.size, lastAttempt, lastReply, lastComment, hasTask: tasks ? tasks.length > 0 : null, taskDue, taskAhead, rules };
 }
 
 // «B2C Допродажа»: «Консультация проведена» and «Взят в работу» — up to 5 days each, NPS and its comment filled from
@@ -394,7 +396,7 @@ export function buildRules(deals, { now, flow = null, weeks = null, worked = new
       ...d, worksToday: worksToday(d.managerId, now, worked, schedules), prevWorkDay: prevWorkDay(d.managerId, now, schedules),
     }, now);
     if (!r || !byKey.has(r.stage)) continue;
-    if (plan) plan.push({ id: d.id, managerId: d.managerId, stage: r.stage, payDate: iso(d.payDate), taskDue: iso(r.taskDue), hasTask: r.hasTask });
+    if (plan) plan.push({ id: d.id, managerId: d.managerId, stage: r.stage, payDate: iso(d.payDate), taskDue: iso(r.taskDue), taskAhead: Boolean(r.taskAhead), hasTask: r.hasTask });
     const m = (byKey.get(r.stage).byManager[d.managerId] ||= { open: 0, sum: 0, over: 0 });
     m.open++;
     m.sum += Number(d.amount) || 0;

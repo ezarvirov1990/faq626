@@ -86,3 +86,11 @@ test("sent from the Wazzup app (no Bitrix original): shown unless a service noti
   // without the wazzup option (old behaviour) such copies are ignored
   assert.equal(chatFailures(dialog([msg(900, WZ("Добрый день! Это Ольга", "Сообщение не доставлено."), "11:00:00")]), managers, since), null);
 });
+
+test("failures we can't fix by writing are marked call-only (user 18.12.2026, lead 695324)", () => {
+  const meta = failureReason(WZ("Здравствуйте", "С этим клиентом нельзя начать 24-часовую переписку с шаблона «Маркетинг» — так решили в Meta. Отправьте шаблон из другой категории."));
+  assert.equal(meta.callOnly, true);
+  assert.match(meta.hint, /написать нельзя, позвоните/);
+  assert.equal(failureReason(WZ("Привет", "Клиент заблокировал аккаунт")).callOnly, true);
+  assert.equal(failureReason(WZ("Привет", "24-часовая сессия истекла. Отправьте шаблон")).callOnly, false);
+});

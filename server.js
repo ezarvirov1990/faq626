@@ -13,6 +13,7 @@ import { collectUndelivered } from "./undelivered.js";
 import { activityByHour, collectPayments } from "./hourly.js";
 import { collectReplies } from "./replies.js";
 import { collectReglament } from "./reglament.js";
+import { planCounts, recordPlan, daySummary } from "./planday.js";
 import { collectCorp } from "./corp.js";
 import { collectService, collectServiceTasks, serviceCache, SERVICE_TEAM } from "./service.js";
 
@@ -91,6 +92,7 @@ async function refresh() {
     try { await saveSnapshot(); } catch (e) { log("snapshot save error:", e.message); }
     const summary = Object.entries(snap.views).map(([k, v]) => `${k} ${v.items.length}/${v.totalOpen}`).join(", ");
     log(`collect ok (${withSlow ? "full" : "fast"}): ${summary} in ${Math.round((Date.now() - started) / 1000)}s`);
+    await updatePlan();
   } catch (e) {
     state.lastError = e.message;
     log("collect error:", e.message);
@@ -198,6 +200,40 @@ async function refreshLive() {
 // client after them. Own run every UNDELIVERED_MINUTES (~30 s: every chat touched today), in memory only.
 const undelivered = { data: null, error: null, running: false };
 const UNDELIVERED_MS = Number(env.UNDELIVERED_MINUTES || 15) * 60e3;
+// «План на день» — how the day ended (planday.js): after every collection the six steps are recomputed per manager;
+// the morning (first computation after the shift start) and the evening (the last one of the MSK day) are kept in
+// DATA_DIR/plan/<day>.json, PLAN_KEEP_DAYS of them
+const planDir = env.DATA_DIR ? path.join(env.DATA_DIR, "plan") : null;
+const PLAN_FILE = /^\d{4}-\d{2}-\d{2}\.json$/, PLAN_KEEP_DAYS = 62;
+const planDay = { rec: null, loaded: false };
+async function updatePlan() {
+  const snap = state.snapshot;
+  if (!snap || !snap.managers) return;
+  try {
+    // today's record saved before a restart keeps its morning
+    if (!planDay.loaded && planDir) {
+      planDay.loaded = true;
+      try { planDay.rec = JSON.parse(await readFile(path.join(planDir, isoDay(mskDayStart(Date.now())) + ".json"), "utf8")); } catch (e) { if (e.code !== "ENOENT") log("plan read error:", e.message); }
+    }
+    const now = Date.now(), today = mskDayStart(now);
+    const counts = planCounts({ snap, reglament: reglament.data, undelivered: undelivered.data, now });
+    const events = live.day === today ? [...live.events.values()] : [];
+    planDay.rec = recordPlan(planDay.rec, counts, { now, managers: snap.managers, schedules: SCHEDULES, events });
+    if (!planDir) return;
+    await mkdir(planDir, { recursive: true });
+    const file = path.join(planDir, planDay.rec.day + ".json");
+    await writeFile(file + ".tmp", JSON.stringify({ ...planDay.rec, savedAt: new Date(now).toISOString() }), "utf8");
+    await rename(file + ".tmp", file);
+    const oldest = isoDay(today - PLAN_KEEP_DAYS * DAY_MS);
+    for (const f of await readdir(planDir)) if (PLAN_FILE.test(f) && f.slice(0, 10) < oldest) await unlink(path.join(planDir, f)).catch(() => {});
+  } catch (e) { log("plan error:", e.message); }
+}
+async function planDays() {
+  if (!planDir) return [];
+  const today = isoDay(mskDayStart(Date.now()));
+  return (await readdir(planDir).catch(() => [])).filter((f) => PLAN_FILE.test(f)).map((f) => f.slice(0, 10)).filter((d) => d < today).sort().reverse();
+}
+
 async function refreshUndelivered() {
   const managers = feedManagers();
   if (undelivered.running || !config.webhook || !managers) return;
@@ -207,6 +243,7 @@ async function refreshUndelivered() {
     undelivered.data = await collectUndelivered(createBitrix(config.webhook), managers, { now: started });
     undelivered.error = null;
     log(`undelivered ok: ${undelivered.data.items.length} in ${Math.round((Date.now() - started) / 1000)}s`);
+    await updatePlan();
   } catch (e) {
     undelivered.error = e.message;
     log("undelivered error:", e.message);
@@ -332,6 +369,7 @@ async function refreshReglament() {
     reglament.data = await collectReglament(createBitrix(config.webhook), { now, since, managers, schedules: SCHEDULES, workedDays: (id) => worked.get(id) || new Set(), prev: reglament.data, log });
     if (reglamentFile) { await writeFile(reglamentFile + ".tmp", JSON.stringify(reglament.data), "utf8"); await rename(reglamentFile + ".tmp", reglamentFile); }
     log(`reglament ok: ${reglament.data.leads.length} leads in ${Math.round((Date.now() - now) / 1000)}s`);
+    await updatePlan();
   } catch (e) {
     log("reglament error:", e.message);
   } finally {
@@ -577,6 +615,20 @@ const server = http.createServer(async (req, res) => {
       reglament: reglament.data,
       status: { lastAttemptAt: state.lastAttemptAt, lastError: state.lastError, running: state.running },
     }));
+  }
+  // «План на день»: the saved days (?day=YYYY-MM-DD → morning/evening per manager with the summary)
+  if (pathname === "/api/plan") {
+    const json = (code, body) => { res.writeHead(code, { ...baseHeaders, "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify(body)); };
+    const day = new URL(req.url, "http://localhost").searchParams.get("day");
+    const days = await planDays();
+    if (!day) return json(200, { days, today: planDay.rec && planDay.rec.day });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json(400, { error: "неверный день" });
+    let rec = planDay.rec && planDay.rec.day === day ? planDay.rec : null;
+    if (!rec && planDir) { try { rec = JSON.parse(await readFile(path.join(planDir, day + ".json"), "utf8")); } catch (e) { /* no such day */ } }
+    if (!rec) return json(404, { error: "за этот день итога нет" });
+    const managers = Object.fromEntries(Object.entries(rec.managers).map(([id, m]) => [id, { name: m.name, group: m.group, done: m.done, summary: daySummary(m),
+      left: m.evening ? m.evening.steps.map((s) => ({ keys: s.keys, urgent: s.urgent })) : null, morningAt: m.morning && m.morning.at, eveningAt: m.evening && m.evening.at }]));
+    return json(200, { day: rec.day, savedAt: rec.savedAt, managers, days });
   }
   if (pathname === "/week") {
     res.writeHead(200, { ...baseHeaders, "Content-Type": "text/html; charset=utf-8" });

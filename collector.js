@@ -414,9 +414,11 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
 
       const lastTouch = Math.max(lastOurMsg, lastCall);
       const created = Date.parse(it.DATE_CREATE);
-      // «Клиент ждёт ответа»: the client wrote last in the chat, whatever the lead's age
-      if (spec.entity === "lead" && lastClient > lastOurMsg) {
-        waitCands.push({ id: Number(it.ID), stage, managerId, created, lastClient, calledAfter: lastCall > lastClient });
+      // «Клиент ждёт ответа»: the client wrote last in the chat, whatever the lead's age; also «В2С Продажа» deals
+      // (user, 18.12.2026: unanswered chats on deals were missing from the day plan)
+      const waitDeal = spec.entity === "deal" && spec.pipeline === RULE_PIPELINE && spec.primary;
+      if ((spec.entity === "lead" || waitDeal) && lastClient > lastOurMsg) {
+        waitCands.push({ entity: spec.entity, id: Number(it.ID), stage, managerId, created, lastClient, calledAfter: lastCall > lastClient });
       }
       if (automated) continue;
       const silentSince = silenceStart(spec.entity, lastTouch, created);
@@ -457,19 +459,21 @@ export async function collectSnapshot(bx, config, { withSlow = true, prevFunnel 
 
   // «Клиент ждёт ответа» on leads. Where we called after the client's message, telephony stats tell
   // a real conversation (answered — not waiting) from a failed attempt (still waiting, shown as an attempt).
-  if (views.leads) {
+  {
+    const key = (w) => "vox_" + w.entity[0] + w.id;
     const called = waitCands.filter((w) => w.calledAfter);
     const stat = await bx.batch(Object.fromEntries(called.map((w) =>
-      ["vox_" + w.id, `voximplant.statistic.get?FILTER[CRM_ENTITY_TYPE]=LEAD&FILTER[CRM_ENTITY_ID]=${w.id}&SORT=CALL_START_DATE&ORDER=DESC`])));
-    views.leads.waiting = waitCands
-      .map((w) => ({ w, s: waitingAfter(w.lastClient, w.calledAfter ? stat.out["vox_" + w.id] || [] : []) }))
+      [key(w), `voximplant.statistic.get?FILTER[CRM_ENTITY_TYPE]=${w.entity.toUpperCase()}&FILTER[CRM_ENTITY_ID]=${w.id}&SORT=CALL_START_DATE&ORDER=DESC`])));
+    const waiting = (entity) => waitCands.filter((w) => w.entity === entity)
+      .map((w) => ({ w, s: waitingAfter(w.lastClient, w.calledAfter ? stat.out[key(w)] || [] : []) }))
       .filter((x) => x.s.waiting)
       .map(({ w, s }) => ({
         id: w.id, stage: w.stage, managerId: w.managerId, created: new Date(w.created).toISOString(),
         since: new Date(w.lastClient).toISOString(), attemptAt: s.attemptAt ? new Date(s.attemptAt).toISOString() : null,
       }))
       .sort((a, b) => a.since.localeCompare(b.since));
-    views.leads.inWork = inWork;
+    if (views.leads) { views.leads.waiting = waiting("lead"); views.leads.inWork = inWork; }
+    if (views.deals) views.deals.waiting = waiting("deal");
   }
   if (views.deals) views.deals.extraManagers = [...extraManagers.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
 

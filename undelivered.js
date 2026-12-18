@@ -20,7 +20,12 @@ const TWIN_MS = 10 * 60e3;
 export const SERVICE_TEXT = /курьер|отч[её]т (готов|My)|генетический отч[её]т|записались на консультацию|трек[- ]?номер|ваш заказ|генетический материал|набор|Лаборатория MyGenetics|спасибо за вашу оценку|напоминаем|ГенКонф|купить нельзя/i;
 
 // Wazzup reason → what the manager should do
+// Reasons after which we can't write to the client at all — only a call helps (user, 18.12.2026, lead 695324)
+export const CALL_ONLY = /так решили в Meta|нельзя начать 24-часовую переписку|диалоговое окно закрыто|заблокировал|лимит диалог|закрыл[аи]? (личные )?(сообщения|чаты)/i;
 const HINTS = [
+  [/так решили в Meta|нельзя начать 24-часовую переписку/i, "Meta не даёт начать переписку с этим клиентом — написать нельзя, позвоните"],
+  [/лимит диалог/i, "Превышен лимит диалогов — написать нельзя, позвоните"],
+  [/закрыл[аи]? (личные )?(сообщения|чаты)/i, "У клиента закрыты сообщения — написать нельзя, позвоните"],
   [/сессия истекла/i, "Прошли сутки с последнего сообщения клиента — отправьте шаблон или позвоните"],
   [/диалоговое окно закрыто/i, "Окно Instagram закрыто — написать можно, только когда клиент напишет сам; позвоните"],
   [/шаблон «?Маркетинг»?/i, "Лимит шаблонов «Маркетинг» — повторите завтра или позвоните"],
@@ -37,7 +42,7 @@ export function failureReason(text) {
   const reason = text.slice(i + MARK.length).replace(/\s+/g, " ").trim();
   if (NOT_FAILURE.test(reason)) return null;
   const hit = HINTS.find(([re]) => re.test(reason));
-  return { reason: reason.split(/(?<=[.!])\s/)[0].slice(0, 160), hint: hit ? hit[1] : reason.slice(0, 160) };
+  return { reason: reason.split(/(?<=[.!])\s/)[0].slice(0, 160), hint: hit ? hit[1] : reason.slice(0, 160), callOnly: CALL_ONLY.test(reason) };
 }
 
 const norm = (s) => String(s || "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
@@ -104,7 +109,7 @@ export function chatFailures(dialog, managerIds, since, wazzup = null) {
   const open = failed.filter((f) => !msgs.some((m) => Number(m.id) > f.afterId && reached(m)));
   if (!open.length) return null;
   const last = open[open.length - 1];
-  return { managerId: last.managerId, at: last.at, text: last.text, reason: last.reason, hint: last.hint, count: open.length, viaWazzup: Boolean(last.viaWazzup) };
+  return { managerId: last.managerId, at: last.at, text: last.text, reason: last.reason, hint: last.hint, callOnly: Boolean(last.callOnly), count: open.length, viaWazzup: Boolean(last.viaWazzup) };
 }
 
 // For a chat bound to several cards: the card owned by the author, else a deal, else a lead
@@ -170,8 +175,18 @@ export async function collectUndelivered(bx, managers, { now = Date.now() } = {}
     if (!managerId) continue;
     items.push({
       entity: c.entity, id: c.id, pipeline: c.pipeline, stage: stageNames[c.stageId] || c.stageId || "—", closed: Boolean(c.closed), won: Boolean(c.won), viaWazzup: h.viaWazzup,
-      managerId, at: new Date(h.at).toISOString(), text: h.text, reason: h.reason, hint: h.hint, count: h.count,
+      managerId, at: new Date(h.at).toISOString(), text: h.text, reason: h.reason, hint: h.hint, callOnly: h.callOnly, count: h.count,
     });
+  }
+  // An outgoing call on the card after the failure — the manager reacted (the plan drops it; the tab shows «звонили»)
+  if (items.length) {
+    const calls = await bx.batch(Object.fromEntries(items.map((x) => ["v_" + x.entity + x.id,
+      `voximplant.statistic.get?FILTER[CRM_ENTITY_TYPE]=${x.entity.toUpperCase()}&FILTER[CRM_ENTITY_ID]=${x.id}&FILTER[CALL_TYPE]=1&SORT=CALL_START_DATE&ORDER=DESC`])));
+    for (const x of items) {
+      const c = (calls.out["v_" + x.entity + x.id] || [])[0];
+      const t = c ? Date.parse(c.CALL_START_DATE) : NaN;
+      if (t >= Date.parse(x.at)) x.calledAt = new Date(t).toISOString();
+    }
   }
   return { updatedAt: new Date(now).toISOString(), items: items.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) };
 }

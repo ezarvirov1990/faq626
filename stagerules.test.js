@@ -508,3 +508,15 @@ test("buildRules lists every open «В2С Продажа» deal for the day plan
   assert.equal(p.get(8).hasTask, false);
   assert.equal(buildRules(deals, { now, worked: new Set(), pipeline: 65 }).plan, undefined);
 });
+
+test("«Готов оплачивать»: an open task due today or later covers a past or empty pay date (user 18.12.2026, deal 913412)", () => {
+  const past = Date.parse("2026-10-27T00:00:00+03:00");
+  const withTask = stageRules(deal({ stageId: st.ready, movedAt: now - DAY, payDate: past, comments: [now - DAY], tasks: [now + 3600e3] }), now);
+  assert.ok(!withTask.rules.some((r) => r.code === "paydate"));
+  assert.equal(withTask.taskAhead, true);
+  const empty = stageRules(deal({ stageId: st.ready, movedAt: now - 3600e3, tasks: [now + DAY] }), now);
+  assert.ok(!empty.rules.some((r) => r.code === "paydate"));
+  const overdue = stageRules(deal({ stageId: st.ready, movedAt: now - DAY, payDate: past, comments: [now - DAY], tasks: [now - 2 * DAY] }), now);
+  assert.ok(overdue.rules.some((r) => r.code === "paydate"));
+  assert.equal(overdue.taskAhead, false);
+});
